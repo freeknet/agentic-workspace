@@ -15,8 +15,12 @@
 		// The worker now fails closed outside local development if Access is not configured.
 		// Secrets (wrangler secret put): RESEND_API_KEY, RESEND_WEBHOOK_SECRET.
 		"DOMAINS": "example.com",
-		"EMAIL_ADDRESSES": []
+		"EMAIL_ADDRESSES": ["lawrence@example.com"],
+		"TEAM_DOMAIN": "https://your-team.cloudflareaccess.com"
 	},
+	"routes": [
+		{ "pattern": "mail.example.com", "custom_domain": true }
+	],
 	"r2_buckets": [
 		{
 			"binding": "BUCKET",
