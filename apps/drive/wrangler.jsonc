@@ -15,7 +15,9 @@
 		"TEAM_DOMAIN": "https://your-team.cloudflareaccess.com",
 		"POLICY_AUD": "",
 		// Public origin used to build share links.
-		"PUBLIC_URL": "https://drive.example.com"
+		"PUBLIC_URL": "https://drive.example.com",
+		// The agentic-inbox app, for the Mail | Drive switcher (optional).
+		"MAIL_URL": "https://mail.example.com"
 	},
 	"routes": [
 		{ "pattern": "drive.example.com", "custom_domain": true }
