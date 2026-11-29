@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { DEFAULT_SHARE_DAYS, FREE_STORAGE_BYTES, MAX_SHARE_DAYS } from "../shared/limits";
 import { errorStatus } from "./drive-do";
-import { abortUpload, beginUpload, completeUpload, copyFile, serveFile, uploadPart } from "./files";
+import { abortUpload, beginUpload, completeUpload, copyFile, createDocument, indexBatch, indexItem, restoreVersion, saveContent, serveFile, uploadPart } from "./files";
 import { sameOriginOnly } from "./same-origin";
 import { driveStub, type Env } from "./types";
 
@@ -61,6 +61,35 @@ api.get("/files/:id/content", async (c) => {
 
 api.get("/search", async (c) => c.json({ items: await driveStub(c.env).search(c.req.query("q") ?? "") }));
 
+// Full-text search: the browser indexes files uploaded before it existed, a batch at a time.
+api.post("/search/reindex", async (c) => {
+	const looked = await indexBatch(c.env, 25);
+	return c.json({ indexed: looked, done: looked < 25 });
+});
+
+// ── editing ────────────────────────────────────────────────────────
+
+api.post("/docs", async (c) => {
+	const b = await body(c, z.object({ parentId, kind: z.enum(["doc", "sheet", "text"]), name: z.string().max(255).optional() }));
+	return c.json(await createDocument(c.env, b.parentId, b.kind, b.name), 201);
+});
+
+api.put("/files/:id/content", async (c) => {
+	const text = await c.req.text();
+	return c.json(await saveContent(c.env, id.parse(c.req.param("id")), text));
+});
+
+api.get("/files/:id/versions", async (c) => c.json({ versions: await driveStub(c.env).listVersions(id.parse(c.req.param("id"))) }));
+
+api.get("/files/:id/versions/:vid", async (c) => {
+	const v = await driveStub(c.env).getVersion(id.parse(c.req.param("id")), id.parse(c.req.param("vid")));
+	const obj = v ? await c.env.BUCKET.get(v.r2_key) : null;
+	if (!obj) return c.json({ error: "Version not found" }, 404);
+	return new Response(obj.body, { headers: { "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600" } });
+});
+
+api.post("/files/:id/versions/:vid/restore", async (c) => c.json(await restoreVersion(c.env, id.parse(c.req.param("id")), id.parse(c.req.param("vid")))));
+
 api.get("/stats", async (c) => c.json({ ...(await driveStub(c.env).stats()), limit: FREE_STORAGE_BYTES }));
 
 // ── changing ───────────────────────────────────────────────────────
@@ -101,7 +130,11 @@ api.delete("/files/:id", async (c) => {
 	return c.json(await drive.trash(itemId));
 });
 
-api.post("/files/:id/copy", async (c) => c.json(await copyFile(c.env, id.parse(c.req.param("id"))), 201));
+api.post("/files/:id/copy", async (c) => {
+	const item = await copyFile(c.env, id.parse(c.req.param("id")));
+	c.executionCtx.waitUntil(indexItem(c.env, item).catch(() => {}));
+	return c.json(item, 201);
+});
 
 api.post("/files/:id/restore", async (c) => c.json(await driveStub(c.env).restore(id.parse(c.req.param("id")))));
 
@@ -113,7 +146,9 @@ api.delete("/trash", async (c) => c.json({ deleted: await driveStub(c.env).empty
 
 api.post("/uploads", async (c) => {
 	const b = await body(c, z.object({ parentId, name: z.string(), size: z.number().int().nonnegative(), mime: z.string().optional() }));
-	return c.json(await beginUpload(c.env, b), 201);
+	const result = await beginUpload(c.env, b);
+	if ("file" in result) c.executionCtx.waitUntil(indexItem(c.env, result.file).catch(() => {}));
+	return c.json(result, 201);
 });
 
 api.put("/uploads/:id/parts/:n", async (c) => {
@@ -124,7 +159,10 @@ api.put("/uploads/:id/parts/:n", async (c) => {
 
 api.post("/uploads/:id/complete", async (c) => {
 	const b = await body(c, z.object({ parts: z.array(z.object({ partNumber: z.number().int().positive(), etag: z.string() })).min(1) }));
-	return c.json(await completeUpload(c.env, id.parse(c.req.param("id")), b.parts), 201);
+	const item = await completeUpload(c.env, id.parse(c.req.param("id")), b.parts);
+	// Text files go into the full-text search index (in the background).
+	c.executionCtx.waitUntil(indexItem(c.env, item).catch(() => {}));
+	return c.json(item, 201);
 });
 
 api.delete("/uploads/:id", async (c) => {

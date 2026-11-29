@@ -45,6 +45,10 @@ import { entriesFromDrop, readEntries, uploadTree } from "~/lib/folderUpload";
 import DriveFolderUploadOutlinedIcon from "@mui/icons-material/DriveFolderUploadOutlined";
 import PhotoCameraOutlinedIcon from "@mui/icons-material/PhotoCameraOutlined";
 import useMediaQuery from "@mui/material/useMediaQuery";
+import DescriptionIcon from "@mui/icons-material/Description";
+import GridOnIcon from "@mui/icons-material/GridOn";
+import NotesIcon from "@mui/icons-material/Notes";
+import Divider from "@mui/material/Divider";
 
 
 /** The folder new items go into, or undefined where nothing can be created (Recent, Trash…). */
@@ -137,6 +141,25 @@ function NewMenu({ anchor, onClose, parentId }: { anchor: HTMLElement | null; on
 					Alt+I
 				</Typography>
 			</MenuItem>
+			<Divider />
+			{(
+				[
+					["doc", "Document", <DescriptionIcon key="d" fontSize="small" sx={{ color: "#4285f4" }} />],
+					["sheet", "Spreadsheet", <GridOnIcon key="s" fontSize="small" sx={{ color: "#0f9d58" }} />],
+					["text", "Text file", <NotesIcon key="t" fontSize="small" sx={{ color: "#5f6368" }} />],
+				] as const
+			).map(([kind, label, icon]) => (
+				<MenuItem
+					key={kind}
+					onClick={() => {
+						onClose();
+						void d.newDoc(parentId, kind);
+					}}
+				>
+					<ListItemIcon>{icon}</ListItemIcon>
+					<ListItemText>{label}</ListItemText>
+				</MenuItem>
+			))}
 			{touch && (
 				<MenuItem
 					onClick={() => {
@@ -203,6 +226,22 @@ function NewSpeedDial({ parentId }: { parentId: string | null }) {
 				onClick={() => {
 					setOpen(false);
 					d.uploadFolder(parentId);
+				}}
+			/>
+			<SpeedDialAction
+				icon={<DescriptionIcon sx={{ color: "#4285f4" }} />}
+				slotProps={{ tooltip: { open: true, title: "Document" } }}
+				onClick={() => {
+					setOpen(false);
+					void d.newDoc(parentId, "doc");
+				}}
+			/>
+			<SpeedDialAction
+				icon={<GridOnIcon sx={{ color: "#0f9d58" }} />}
+				slotProps={{ tooltip: { open: true, title: "Spreadsheet" } }}
+				onClick={() => {
+					setOpen(false);
+					void d.newDoc(parentId, "sheet");
 				}}
 			/>
 			<SpeedDialAction

@@ -14,7 +14,11 @@ export type Item = {
 	/** Folder colour chosen by the user (#rrggbb), or null. */
 	color?: string | null;
 	parent_name?: string | null;
+	/** Search: matching words from inside the file, marked  … . */
+	snippet?: string;
 };
+
+export type Version = { id: string; size: number; created_at: number };
 
 export type Listing = { folder: Item | null; breadcrumbs: Array<{ id: string; name: string }>; items: Item[] };
 export type Share = { token: string; item_id: string; created_at: number; expires_at: number | null; downloads: number; url: string };
@@ -71,4 +75,25 @@ export const api = {
 	completeUpload: (id: string, parts: Array<{ partNumber: number; etag: string }>) =>
 		request<Item>("POST", `/api/uploads/${id}/complete`, { parts }),
 	abortUpload: (id: string) => request<void>("DELETE", `/api/uploads/${id}`),
+	// Editing
+	createDoc: (parentId: string | null, kind: "doc" | "sheet" | "text", name?: string) => request<Item>("POST", "/api/docs", { parentId, kind, name }),
+	readText: async (id: string) => {
+		const res = await fetch(contentUrl(id), { cache: "no-store" });
+		if (!res.ok) throw new ApiError("Couldn't open the file", res.status);
+		return res.text();
+	},
+	saveText: async (id: string, text: string) => {
+		const res = await fetch(`/api/files/${id}/content`, { method: "PUT", headers: { "Content-Type": "text/plain; charset=utf-8" }, body: text });
+		const data = (await res.json().catch(() => ({}))) as Item & { error?: string };
+		if (!res.ok) throw new ApiError(data.error || `Couldn't save (${res.status})`, res.status);
+		return data as Item;
+	},
+	versions: (id: string) => request<{ versions: Version[] }>("GET", `/api/files/${id}/versions`),
+	versionText: async (id: string, versionId: string) => {
+		const res = await fetch(`/api/files/${id}/versions/${versionId}`);
+		if (!res.ok) throw new ApiError("Version not found", res.status);
+		return res.text();
+	},
+	restoreVersion: (id: string, versionId: string) => request<Item>("POST", `/api/files/${id}/versions/${versionId}/restore`),
+	reindex: () => request<{ indexed: number; done: boolean }>("POST", "/api/search/reindex"),
 };

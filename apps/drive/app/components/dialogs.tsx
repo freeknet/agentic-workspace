@@ -37,6 +37,8 @@ import { useEffect, useRef, useState } from "react";
 import { api, ApiError, contentUrl, type Item } from "~/lib/api";
 import { fileKind, formatBytes, formatDate, KIND_STYLE, previewKind } from "~/lib/format";
 import { useSwipeNav } from "~/shell/device";
+import EditNoteOutlinedIcon from "@mui/icons-material/EditNoteOutlined";
+import { editorFor } from "../../shared/docs";
 
 const message = (e: unknown) => (e instanceof ApiError ? e.message : "Something went wrong");
 
@@ -363,6 +365,13 @@ export function PreviewDialog(props: { item: Item; siblings: Item[]; onNavigate:
 				<Typography variant="body2" sx={{ opacity: 0.7, display: { xs: "none", sm: "block" } }}>
 					{formatBytes(item.size)}
 				</Typography>
+				{editorFor(item) && (
+					<Tooltip title="Open in editor">
+						<IconButton aria-label="Open in editor" href={`/edit/${item.id}`} sx={light}>
+							<EditNoteOutlinedIcon />
+						</IconButton>
+					</Tooltip>
+				)}
 				<Tooltip title="Share">
 					<IconButton aria-label="Share" onClick={() => props.onShare(item)} sx={light}>
 						<PersonAddAltOutlinedIcon />

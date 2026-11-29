@@ -44,6 +44,10 @@ export interface Drive {
 	notify: (message: string, opts?: Omit<Toast, "key" | "message">) => void;
 	refresh: () => void;
 	newFolder: (parentId: string | null) => void;
+	/** A new document, spreadsheet or text file, opened in the editor. */
+	newDoc: (parentId: string | null, kind: EditorKind) => Promise<void>;
+	/** Open a file in the editor (documents, spreadsheets, text). */
+	edit: (item: Item) => void;
 	uploadFiles: (parentId: string | null) => void;
 	/** Phones: open the camera and upload the photo or video. */
 	takePhoto: (parentId: string | null) => void;
@@ -84,6 +88,7 @@ import { confirmDialog } from "~/lib/confirm";
 import { downloadFolderZip } from "~/lib/folderZip";
 import { fromFolderInput, type PathFile, uploadTree } from "~/lib/folderUpload";
 import { canShare } from "~/shell/device";
+import { editorFor, type EditorKind } from "../../shared/docs";
 
 const VIEW_KEY = "drive-view";
 const DETAILS_KEY = "drive-details-open";
@@ -140,6 +145,30 @@ export function DriveProvider({ children, navigateTo }: { children: ReactNode; n
 	const shareCache = useRef<{ key: string; files: Promise<File[]> } | null>(null);
 
 	const refresh = useCallback(() => void qc.invalidateQueries(), [qc]);
+
+	// Full-text search: index files uploaded before it existed, a batch at a time, once per visit.
+	useEffect(() => {
+		let stop = false;
+		try {
+			if (sessionStorage.getItem("drive-indexed")) return;
+		} catch {
+			// Storage blocked: index anyway.
+		}
+		(async () => {
+			for (let i = 0; i < 40 && !stop; i++) {
+				const r = await api.reindex().catch(() => null);
+				if (!r || r.done) break;
+			}
+			try {
+				sessionStorage.setItem("drive-indexed", "1");
+			} catch {
+				// Fine: it'll check again next visit.
+			}
+		})();
+		return () => {
+			stop = true;
+		};
+	}, []);
 	const notify = useCallback((message: string, opts: Omit<Toast, "key" | "message"> = {}) => setToast({ key: Date.now(), message, ...opts }), []);
 	const setView = useCallback((v: ViewMode) => {
 		setViewState(v);
@@ -184,6 +213,16 @@ export function DriveProvider({ children, navigateTo }: { children: ReactNode; n
 			notify,
 			refresh,
 			newFolder: (parentId) => setDialog({ kind: "new-folder", parentId }),
+			newDoc: async (parentId, kind) => {
+				try {
+					const item = await api.createDoc(parentId, kind);
+					refresh();
+					navigateTo(`/edit/${item.id}`);
+				} catch (e) {
+					notify(errorText(e), { severity: "error" });
+				}
+			},
+			edit: (item) => navigateTo(`/edit/${item.id}`),
 			uploadFiles: (parentId) => {
 				uploadParent.current = parentId;
 				fileInput.current?.click();
@@ -267,6 +306,8 @@ export function DriveProvider({ children, navigateTo }: { children: ReactNode; n
 			open: (item, siblings) => {
 				if (item.trashed_at) return;
 				if (item.kind === "folder") navigateTo(`/folder/${item.id}`);
+				// Documents and spreadsheets open in their editor, as in Google Drive.
+				else if (editorFor(item) === "doc" || editorFor(item) === "sheet") navigateTo(`/edit/${item.id}`);
 				else d.preview(item, siblings);
 			},
 			download: (items) => {

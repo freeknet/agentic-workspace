@@ -9,5 +9,7 @@ export default [
 		route("search", "routes/view.tsx", { id: "search" }),
 		route("trash", "routes/view.tsx", { id: "trash" }),
 	]),
+	// Documents, spreadsheets and text files open full screen, as in Google Docs.
+	route("edit/:id", "routes/editor.tsx"),
 	route("*", "routes/not-found.tsx"),
 ] satisfies RouteConfig;

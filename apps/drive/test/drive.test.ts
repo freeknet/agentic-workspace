@@ -1,4 +1,4 @@
-import { SELF, env, createExecutionContext } from "cloudflare:test";
+import { SELF, env, createExecutionContext, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { DriveService } from "../workers/service";
 import type { Env } from "../workers/types";
@@ -282,5 +282,64 @@ describe("copies and folder colours", () => {
 		expect((await call("PATCH", `/api/files/${folder.id}`, { color: null })).data.color).toBeNull();
 		const file = await upload("x.txt", "x");
 		expect((await call("PATCH", `/api/files/${file.id}`, { color: "#ffffff" })).status).toBe(400);
+	});
+});
+
+describe("editing and full-text search", () => {
+	it("creates documents, saves with versions, restores, and finds them by their words", async () => {
+		const doc = (await call("POST", "/api/docs", { parentId: null, kind: "doc" })).data;
+		expect(doc).toMatchObject({ name: "Untitled document", mime: "application/vnd.drive.document+html" });
+		const second = (await call("POST", "/api/docs", { parentId: null, kind: "doc" })).data;
+		expect(second.name).not.toBe(doc.name); // a free name
+
+		const saved = await call("PUT", `/api/files/${doc.id}/content`, "<h1>Trip plan</h1><p>Book the <b>ferry</b> to Mackinac.</p>");
+		expect(saved.status).toBe(200);
+		expect(saved.data.size).toBeGreaterThan(20);
+		// Saves seconds apart (autosave) keep one version, the empty start; not one per save.
+		let versions = (await call("GET", `/api/files/${doc.id}/versions`)).data.versions;
+		expect(versions).toHaveLength(1);
+
+		// Ten minutes on, the next save keeps the first draft as a version.
+		await runInDurableObject(env.DRIVE.get(env.DRIVE.idFromName("drive")), (_i, state) => {
+			state.storage.sql.exec("UPDATE versions SET created_at = created_at - 3600000");
+		});
+		await call("PUT", `/api/files/${doc.id}/content`, "<p>Second draft about lighthouses.</p>");
+		versions = (await call("GET", `/api/files/${doc.id}/versions`)).data.versions;
+		expect(versions).toHaveLength(2);
+		const firstDraft = await call("GET", `/api/files/${doc.id}/versions/${versions[0].id}`);
+		expect(firstDraft.data).toContain("ferry");
+
+		// Search reads contents: the current text matches, the old one doesn't.
+		const hits = (await call("GET", "/api/search?q=lighthouse")).data.items;
+		expect(hits.map((i: { id: string }) => i.id)).toContain(doc.id);
+		expect(hits.find((i: { id: string }) => i.id === doc.id).snippet).toContain("\u0001lighthouses\u0002");
+		expect((await call("GET", "/api/search?q=ferry")).data.items.map((i: { id: string }) => i.id)).not.toContain(doc.id);
+
+		// Restoring always keeps the current text as a version too.
+		const restored = await call("POST", `/api/files/${doc.id}/versions/${versions[0].id}/restore`);
+		expect(restored.status).toBe(200);
+		expect((await call("GET", "/api/search?q=ferry")).data.items.map((i: { id: string }) => i.id)).toContain(doc.id);
+		expect((await call("GET", `/api/files/${doc.id}/versions`)).data.versions).toHaveLength(3);
+
+		// Downloads get an .html name.
+		const dl = await call("GET", `/api/files/${doc.id}/content?download=1`);
+		expect(dl.headers.get("content-disposition")).toContain('Untitled document.html"');
+	});
+
+	it("indexes uploaded text files and skips others", async () => {
+		const notes = await upload("notes.md", "# Groceries\n\nRemember the cardamom.");
+		await upload("photo.bin", "not text at all", null, "application/octet-stream");
+		// Background indexing, or the browser's catch-up batch.
+		for (let i = 0; i < 3; i++) await call("POST", "/api/search/reindex");
+		const hits = (await call("GET", "/api/search?q=cardamom")).data.items;
+		expect(hits.map((i: { id: string }) => i.id)).toEqual([notes.id]);
+		expect((await call("POST", "/api/search/reindex")).data).toMatchObject({ indexed: 0, done: true });
+	});
+
+	it("refuses huge saves and missing files", async () => {
+		const txt = (await call("POST", "/api/docs", { parentId: null, kind: "text" })).data;
+		expect(txt.name).toBe("Untitled.txt");
+		expect((await call("PUT", `/api/files/${txt.id}/content`, "x".repeat(5 * 1024 * 1024 + 1))).status).toBe(413);
+		expect((await call("PUT", `/api/files/${crypto.randomUUID()}/content`, "hi")).status).toBe(404);
 	});
 });

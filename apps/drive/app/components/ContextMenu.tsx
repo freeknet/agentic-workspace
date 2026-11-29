@@ -27,6 +27,8 @@ import { FOLDER_COLORS } from "~/lib/format";
 import DriveFolderUploadOutlinedIcon from "@mui/icons-material/DriveFolderUploadOutlined";
 import ShareOutlinedIcon from "@mui/icons-material/ShareOutlined";
 import { canShare } from "~/shell/device";
+import EditNoteOutlinedIcon from "@mui/icons-material/EditNoteOutlined";
+import { editorFor } from "../../shared/docs";
 
 export type MenuTarget =
 	| { kind: "items"; items: Item[]; siblings: Item[]; trash?: boolean }
@@ -67,6 +69,9 @@ export function ContextMenu({ x, y, target, onClose }: { x: number; y: number; t
 				) : (
 					<MenuEntry key="preview" icon={<VisibilityOutlinedIcon fontSize="small" />} label="Preview" hint="Enter" onClick={run(() => d.preview(one, siblings))} />
 				)),
+			one?.kind === "file" && editorFor(one) && !target.trash && (
+				<MenuEntry key="edit" icon={<EditNoteOutlinedIcon fontSize="small" />} label="Open in editor" onClick={run(() => d.edit(one))} />
+			),
 			<MenuEntry key="download" icon={<DownloadOutlinedIcon fontSize="small" />} label={hasFiles ? "Download" : "Download as .zip"} onClick={run(() => d.download(items))} />,
 			items.every((i) => i.kind === "file") && (
 				<MenuEntry key="copy" icon={<FileCopyOutlinedIcon fontSize="small" />} label="Make a copy" onClick={run(() => d.copy(items))} />

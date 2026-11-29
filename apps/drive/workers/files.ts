@@ -7,6 +7,7 @@
 import { FREE_STORAGE_BYTES, MAX_FILE_BYTES, MAX_PARTS, PART_SIZE, partCount, partLength } from "../shared/limits";
 import { DriveError, type Item } from "./drive-do";
 import { driveStub, type Env } from "./types";
+import { downloadName, type EditorKind, indexable, MAX_EDIT_BYTES, MAX_VERSIONS, NEW_FILES, searchText } from "../shared/docs";
 
 export interface BeginUpload {
 	parentId: string | null;
@@ -183,7 +184,7 @@ export async function serveFile(env: Env, item: Item, request: Request, opts: { 
 	const inline = !opts.download && !ACTIVE.test(mime);
 	const headers = new Headers({
 		"Content-Type": inline ? mime : mime.startsWith("text/") ? "text/plain; charset=utf-8" : mime,
-		"Content-Disposition": contentDisposition(inline ? "inline" : "attachment", item.name),
+		"Content-Disposition": contentDisposition(inline ? "inline" : "attachment", downloadName(item)),
 		"Accept-Ranges": "bytes",
 		ETag: obj.httpEtag,
 		"X-Content-Type-Options": "nosniff",
@@ -204,4 +205,82 @@ export async function serveFile(env: Env, item: Item, request: Request, opts: { 
 	}
 	headers.set("Content-Length", String(obj.size));
 	return new Response(obj.body, { status: 200, headers });
+}
+
+
+// ── editing and search ────────────────────────────────────────────
+
+/** Reads a small text file's contents into the search index (or marks it as not text). */
+export async function indexItem(env: Env, item: Item): Promise<void> {
+	const drive = driveStub(env);
+	if (item.kind !== "file" || !item.r2_key || !indexable(item)) return void (await drive.markIndexed([item.id]));
+	const obj = await env.BUCKET.get(item.r2_key);
+	if (!obj) return;
+	await drive.indexContent(item.id, searchText(item, await obj.text()));
+}
+
+/** Indexes up to `limit` files not yet indexed; returns how many it looked at. */
+export async function indexBatch(env: Env, limit = 25): Promise<number> {
+	const batch = await driveStub(env).unindexed(limit);
+	for (const item of batch) await indexItem(env, item).catch((e) => console.error("Index failed:", (e as Error).message));
+	return batch.length;
+}
+
+/** While editing, a new version is kept at most this often (autosave runs every few seconds). */
+const VERSION_EVERY_MS = 10 * 60_000;
+
+/**
+ * Saves new contents for an edited file. The current contents become a
+ * version first, unless one was kept in the last ten minutes (`force` always
+ * keeps one, e.g. before a restore). The newest MAX_VERSIONS are kept; then
+ * the search index is updated.
+ */
+export async function saveContent(env: Env, id: string, text: string, force = false): Promise<Item> {
+	const drive = driveStub(env);
+	const item = await drive.getItem(id);
+	if (!item || item.trashed_at || item.kind !== "file" || !item.r2_key) throw new DriveError("File not found", 404);
+	const bytes = new TextEncoder().encode(text);
+	if (bytes.byteLength > MAX_EDIT_BYTES) throw new DriveError("Too big to save from the editor (5 MB)", 413);
+	const stats = await drive.stats();
+	if (stats.bytes - item.size + bytes.byteLength + item.size > FREE_STORAGE_BYTES) throw new DriveError("Not enough storage left", 413);
+	const mime = item.mime ?? "text/plain";
+	const last = force ? null : await drive.lastVersionAt(id);
+	const current = last !== null && Date.now() - last < VERSION_EVERY_MS ? null : await env.BUCKET.get(item.r2_key);
+	if (current) {
+		const versionKey = `versions/${id}/${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
+		await env.BUCKET.put(versionKey, await current.arrayBuffer(), { httpMetadata: { contentType: mime } });
+		const drop = await drive.addVersion(id, versionKey, current.size, MAX_VERSIONS);
+		if (drop.length) await env.BUCKET.delete(drop);
+	}
+	await env.BUCKET.put(item.r2_key, bytes, { httpMetadata: { contentType: mime } });
+	const saved = await drive.contentSaved(id, bytes.byteLength);
+	if (indexable(saved)) await drive.indexContent(id, searchText(saved, text));
+	return saved;
+}
+
+/** A new document, spreadsheet or text file, ready to edit. */
+export async function createDocument(env: Env, parentId: string | null, kind: EditorKind, name?: string): Promise<Item> {
+	const spec = NEW_FILES[kind];
+	const drive = driveStub(env);
+	const wanted = name?.trim() || spec.name;
+	const bytes = new TextEncoder().encode(spec.content);
+	const finalName = await drive.freeName(parentId, wanted);
+	const item = await putFile(env, {
+		parentId,
+		name: finalName,
+		size: bytes.byteLength,
+		mime: spec.mime,
+		body: new Blob([bytes]).stream(),
+	});
+	await drive.indexContent(item.id, searchText(item, spec.content));
+	return item;
+}
+
+/** Puts an earlier version back (the current contents become a version too). */
+export async function restoreVersion(env: Env, id: string, versionId: string): Promise<Item> {
+	const v = await driveStub(env).getVersion(id, versionId);
+	if (!v) throw new DriveError("Version not found", 404);
+	const obj = await env.BUCKET.get(v.r2_key);
+	if (!obj) throw new DriveError("Version not found", 404);
+	return saveContent(env, id, await obj.text(), true);
 }

@@ -99,7 +99,29 @@ const MIGRATIONS = [
 	CREATE INDEX IF NOT EXISTS items_updated ON items (updated_at);`,
 	// Folder colours.
 	`ALTER TABLE items ADD COLUMN color TEXT;`,
+	// Full-text search over file contents, and earlier versions of edited files.
+	`CREATE VIRTUAL TABLE IF NOT EXISTS content_fts USING fts5(item_id UNINDEXED, body, tokenize = 'unicode61 remove_diacritics 2');
+	CREATE TABLE IF NOT EXISTS indexed_items (item_id TEXT PRIMARY KEY, indexed_at INTEGER NOT NULL);
+	CREATE TABLE IF NOT EXISTS versions (
+		id TEXT PRIMARY KEY,
+		item_id TEXT NOT NULL,
+		r2_key TEXT NOT NULL,
+		size INTEGER NOT NULL,
+		created_at INTEGER NOT NULL
+	);
+	CREATE INDEX IF NOT EXISTS versions_item ON versions (item_id, created_at);`,
 ];
+
+/** FTS5 query from what was typed: each word must appear (as a prefix). */
+function ftsQuery(text: string): string {
+	return text
+		.split(/\s+/)
+		.map((w) => w.replace(/["*^():]/g, "").trim())
+		.filter(Boolean)
+		.slice(0, 12)
+		.map((w) => `"${w}"*`)
+		.join(" AND ");
+}
 
 const DAY_MS = 86_400_000;
 /** Unfinished uploads older than this are forgotten (R2 aborts them after 7 days). */
@@ -242,18 +264,99 @@ export class DriveDO extends DurableObject<Env> {
 		return [...this.sql.exec<Item>("SELECT * FROM items WHERE trash_root = id ORDER BY trashed_at DESC")] as Item[];
 	}
 
-	search(query: string): Array<Item & { parent_name: string | null }> {
+	search(query: string): Array<Item & { parent_name: string | null; snippet?: string }> {
 		const q = query.trim();
 		if (!q) return [];
 		const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-		return [
+		const byName = [
 			...this.sql.exec(
 				`SELECT i.*, p.name AS parent_name FROM items i LEFT JOIN items p ON p.id = i.parent_id
 				 WHERE i.trashed_at IS NULL AND i.name LIKE ? ESCAPE '\\'
 				 ORDER BY i.kind = 'file', i.name COLLATE NOCASE LIMIT 100`,
 				like,
 			),
-		] as unknown as Array<Item & { parent_name: string | null }>;
+		] as unknown as Array<Item & { parent_name: string | null; snippet?: string }>;
+		// Then files whose contents match, with the matching words marked (\u0001 … \u0002).
+		const match = ftsQuery(q);
+		if (!match) return byName;
+		const seen = new Set(byName.map((i) => i.id));
+		let inside: Array<Item & { parent_name: string | null; snippet: string }> = [];
+		try {
+			inside = [
+				...this.sql.exec(
+					`SELECT i.*, p.name AS parent_name, snippet(content_fts, 1, char(1), char(2), '…', 16) AS snippet
+					 FROM content_fts f JOIN items i ON i.id = f.item_id LEFT JOIN items p ON p.id = i.parent_id
+					 WHERE content_fts MATCH ? AND i.trashed_at IS NULL
+					 ORDER BY rank LIMIT 50`,
+					match,
+				),
+			] as unknown as Array<Item & { parent_name: string | null; snippet: string }>;
+		} catch {
+			// A query FTS can't parse: names only.
+		}
+		const snippets = new Map(inside.map((i) => [i.id, i.snippet]));
+		return [...byName.map((i) => (snippets.has(i.id) ? { ...i, snippet: snippets.get(i.id) } : i)), ...inside.filter((i) => !seen.has(i.id))];
+	}
+
+	// ── contents: search index and versions ─────────────────────────
+
+	/** Puts (or replaces) a file's text in the search index. */
+	indexContent(itemId: string, text: string): void {
+		this.sql.exec("DELETE FROM content_fts WHERE item_id = ?", itemId);
+		if (text.trim()) this.sql.exec("INSERT INTO content_fts (item_id, body) VALUES (?, ?)", itemId, text);
+		this.sql.exec("INSERT OR REPLACE INTO indexed_items (item_id, indexed_at) VALUES (?, ?)", itemId, Date.now());
+	}
+
+	/** Files not yet in the search index (the browser asks for them in batches). */
+	unindexed(limit = 25): Item[] {
+		return [
+			...this.sql.exec(
+				`SELECT i.* FROM items i WHERE i.kind = 'file' AND i.trashed_at IS NULL AND i.size <= ?
+				 AND NOT EXISTS (SELECT 1 FROM indexed_items x WHERE x.item_id = i.id) ORDER BY i.updated_at DESC LIMIT ?`,
+				2 * 1024 * 1024,
+				limit,
+			),
+		] as unknown as Item[];
+	}
+
+	/** Marks files that aren't text as checked, so they aren't offered again. */
+	markIndexed(ids: string[]): void {
+		for (const id of ids) this.sql.exec("INSERT OR IGNORE INTO indexed_items (item_id, indexed_at) VALUES (?, ?)", id, Date.now());
+	}
+
+	/** After an edit: the new size and time. Returns the updated file. */
+	contentSaved(id: string, size: number): Item {
+		const item = this.row(id);
+		if (!item || item.kind !== "file" || item.trashed_at) throw new DriveError("File not found", 404);
+		this.sql.exec("UPDATE items SET size = ?, updated_at = ? WHERE id = ?", size, Date.now(), id);
+		return this.row(id)!;
+	}
+
+	/** Records a saved earlier version; returns the R2 keys of versions to delete (over the limit). */
+	addVersion(itemId: string, key: string, size: number, max: number): string[] {
+		this.sql.exec("INSERT INTO versions (id, item_id, r2_key, size, created_at) VALUES (?, ?, ?, ?, ?)", crypto.randomUUID(), itemId, key, size, Date.now());
+		const old = [
+			...this.sql.exec<{ id: string; r2_key: string }>(
+				"SELECT id, r2_key FROM versions WHERE item_id = ? ORDER BY created_at DESC LIMIT -1 OFFSET ?",
+				itemId,
+				max,
+			),
+		];
+		for (const v of old) this.sql.exec("DELETE FROM versions WHERE id = ?", v.id);
+		return old.map((v) => v.r2_key);
+	}
+
+	/** When the newest version was kept, or null. */
+	lastVersionAt(itemId: string): number | null {
+		return ([...this.sql.exec<{ t: number | null }>("SELECT MAX(created_at) AS t FROM versions WHERE item_id = ?", itemId)][0]?.t ?? null) as number | null;
+	}
+
+	listVersions(itemId: string): Array<{ id: string; size: number; created_at: number }> {
+		return [...this.sql.exec<{ id: string; size: number; created_at: number }>("SELECT id, size, created_at FROM versions WHERE item_id = ? ORDER BY created_at DESC", itemId)];
+	}
+
+	getVersion(itemId: string, versionId: string): { id: string; r2_key: string; size: number; created_at: number } | null {
+		return ([...this.sql.exec("SELECT id, r2_key, size, created_at FROM versions WHERE item_id = ? AND id = ?", itemId, versionId)] as unknown as Array<{ id: string; r2_key: string; size: number; created_at: number }>)[0] ?? null;
 	}
 
 	stats() {
@@ -368,8 +471,12 @@ export class DriveDO extends DurableObject<Env> {
 		for (const sub of ids) {
 			const row = this.row(sub);
 			if (row?.r2_key) keys.push(row.r2_key);
+			for (const v of this.sql.exec<{ r2_key: string }>("SELECT r2_key FROM versions WHERE item_id = ?", sub)) keys.push(v.r2_key);
 			this.sql.exec("DELETE FROM items WHERE id = ?", sub);
 			this.sql.exec("DELETE FROM shares WHERE item_id = ?", sub);
+			this.sql.exec("DELETE FROM versions WHERE item_id = ?", sub);
+			this.sql.exec("DELETE FROM content_fts WHERE item_id = ?", sub);
+			this.sql.exec("DELETE FROM indexed_items WHERE item_id = ?", sub);
 		}
 		for (let i = 0; i < keys.length; i += 1000) await this.env.BUCKET.delete(keys.slice(i, i + 1000));
 		return ids.length;

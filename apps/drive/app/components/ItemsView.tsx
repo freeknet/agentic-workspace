@@ -26,6 +26,24 @@ import { rainbowFor } from "~/theme";
 import { overlayOpen } from "~/shell/Shortcuts";
 import { haptic, lastPointerType } from "~/shell/device";
 
+/** Search: words from inside the file, the matches in bold (marked \u0001 … \u0002 by the server). */
+function Snippet({ text }: { text: string }) {
+	const parts = text.split(/(\u0001[^\u0002]*\u0002)/);
+	return (
+		<Typography variant="caption" sx={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", color: "text.secondary", overflow: "hidden", maxWidth: 560, whiteSpace: "normal", overflowWrap: "anywhere" }}>
+			{parts.map((p, i) =>
+				p.startsWith("\u0001") ? (
+					<Box key={i} component="mark" sx={{ bgcolor: "transparent", color: "text.primary", fontWeight: 700 }}>
+						{p.slice(1, -1)}
+					</Box>
+				) : (
+					p
+				),
+			)}
+		</Typography>
+	);
+}
+
 export type Mode = "browse" | "recent" | "starred" | "search" | "trash";
 type SortKey = "name" | "updated" | "size";
 const DRAG_TYPE = "application/x-drive-items";
@@ -318,6 +336,11 @@ export function ItemsView({ items, mode, parentId, empty }: { items: Item[]; mod
 									</Typography>
 									{f.starred ? <StarIcon aria-label="Starred" sx={{ fontSize: 16, color: "#f4b400", flexShrink: 0 }} /> : null}
 								</Stack>
+								{mode === "search" && f.snippet && (
+									<Box sx={{ px: 1, pb: 1 }}>
+										<Snippet text={f.snippet} />
+									</Box>
+								)}
 							</Card>
 						);
 					})}
@@ -384,6 +407,7 @@ export function ItemsView({ items, mode, parentId, empty }: { items: Item[]; mod
 												in {item.parent_name ?? "My Drive"}
 											</Typography>
 										)}
+										{mode === "search" && item.snippet && <Snippet text={item.snippet} />}
 										<Typography variant="caption" noWrap sx={{ color: "text.secondary", display: { xs: "block", md: "none" } }}>
 											{formatDate(trash && item.trashed_at ? item.trashed_at : item.updated_at)}
 											{item.kind === "file" ? ` · ${formatBytes(item.size)}` : ""}
