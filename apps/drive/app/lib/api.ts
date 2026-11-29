@@ -11,6 +11,8 @@ export type Item = {
 	updated_at: number;
 	trashed_at: number | null;
 	starred: number;
+	/** Folder colour chosen by the user (#rrggbb), or null. */
+	color?: string | null;
 	parent_name?: string | null;
 };
 
@@ -53,6 +55,8 @@ export const api = {
 	getItem: (id: string) => request<Item>("GET", `/api/files/${id}`),
 	stats: () => request<Stats>("GET", "/api/stats"),
 	createFolder: (parentId: string | null, name: string) => request<Item>("POST", "/api/folders", { parentId, name }),
+	copy: (id: string) => request<Item>("POST", `/api/files/${id}/copy`),
+	setColor: (id: string, color: string | null) => request<Item>("PATCH", `/api/files/${id}`, { color }),
 	rename: (id: string, name: string) => request<Item>("PATCH", `/api/files/${id}`, { name }),
 	move: (id: string, parentId: string | null) => request<Item>("PATCH", `/api/files/${id}`, { parentId }),
 	trashItem: (id: string) => request<Item>("DELETE", `/api/files/${id}`),

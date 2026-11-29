@@ -47,6 +47,23 @@ const EXT: Record<string, FileKind> = {
 	md: "text", txt: "text", log: "text",
 };
 
+/** Google Drive's folder colours (null is the default grey-or-rainbow). */
+export const FOLDER_COLORS: { color: string; name: string }[] = [
+	{ color: "#ac725e", name: "Chocolate" },
+	{ color: "#f83a22", name: "Red" },
+	{ color: "#ff7537", name: "Orange" },
+	{ color: "#ffad46", name: "Amber" },
+	{ color: "#fad165", name: "Yellow" },
+	{ color: "#16a765", name: "Green" },
+	{ color: "#42d692", name: "Mint" },
+	{ color: "#9fe1e7", name: "Sky" },
+	{ color: "#4986e7", name: "Blue" },
+	{ color: "#9a9cff", name: "Lavender" },
+	{ color: "#b99aff", name: "Purple" },
+	{ color: "#f691b2", name: "Pink" },
+	{ color: "#8f8f8f", name: "Grey" },
+];
+
 export function fileKind(item: Pick<Item, "kind" | "mime" | "name">): FileKind {
 	if (item.kind === "folder") return "folder";
 	const m = item.mime ?? "";

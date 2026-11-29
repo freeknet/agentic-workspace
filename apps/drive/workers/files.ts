@@ -4,7 +4,7 @@
  * Everything here streams; no file is ever held in memory. A part is piped
  * through a FixedLengthStream because R2 needs to know a body's length.
  */
-import { MAX_FILE_BYTES, MAX_PARTS, PART_SIZE, partCount, partLength } from "../shared/limits";
+import { FREE_STORAGE_BYTES, MAX_FILE_BYTES, MAX_PARTS, PART_SIZE, partCount, partLength } from "../shared/limits";
 import { DriveError, type Item } from "./drive-do";
 import { driveStub, type Env } from "./types";
 
@@ -111,6 +111,51 @@ export async function putFile(
 	await Promise.all([f.body.pipeTo(writable), env.BUCKET.put(key, readable, { httpMetadata: { contentType: mime } })]);
 	try {
 		return await driveStub(env).addFile({ parentId: f.parentId, name: f.name, size: f.size, mime, key, source: f.source });
+	} catch (e) {
+		await env.BUCKET.delete(key);
+		throw e;
+	}
+}
+
+/**
+ * Make a copy of a file next to the original ("Copy of …"). Bytes are copied
+ * inside R2: in one go when small, otherwise part by part (each part is a
+ * ranged read piped into a multipart upload), so nothing is held in memory.
+ */
+export async function copyFile(env: Env, itemId: string): Promise<Item> {
+	const drive = driveStub(env);
+	const item = await drive.getItem(itemId);
+	if (!item || item.trashed_at || item.kind !== "file" || !item.r2_key) throw new DriveError("File not found", 404);
+	const stats = await drive.stats();
+	if (stats.bytes + item.size > FREE_STORAGE_BYTES) throw new DriveError("Not enough storage left for a copy", 413);
+	const mime = item.mime ?? "application/octet-stream";
+	const key = fileKey(crypto.randomUUID());
+	if (item.size <= PART_SIZE) {
+		const obj = await env.BUCKET.get(item.r2_key);
+		if (!obj) throw new DriveError("File not found", 404);
+		const { readable, writable } = new FixedLengthStream(item.size);
+		await Promise.all([obj.body.pipeTo(writable), env.BUCKET.put(key, readable, { httpMetadata: { contentType: mime } })]);
+	} else {
+		const mpu = await env.BUCKET.createMultipartUpload(key, { httpMetadata: { contentType: mime } });
+		try {
+			const parts: R2UploadedPart[] = [];
+			for (let n = 1; n <= partCount(item.size); n++) {
+				const length = partLength(item.size, n);
+				const obj = await env.BUCKET.get(item.r2_key, { range: { offset: (n - 1) * PART_SIZE, length } });
+				if (!obj) throw new DriveError("File not found", 404);
+				const { readable, writable } = new FixedLengthStream(length);
+				const [, part] = await Promise.all([obj.body.pipeTo(writable), mpu.uploadPart(n, readable)]);
+				parts.push(part);
+			}
+			await mpu.complete(parts);
+		} catch (e) {
+			await mpu.abort().catch(() => {});
+			throw e;
+		}
+	}
+	try {
+		const name = await drive.freeName(item.parent_id, `Copy of ${item.name}`);
+		return await drive.addFile({ parentId: item.parent_id, name, size: item.size, mime, key, source: item.source ?? undefined });
 	} catch (e) {
 		await env.BUCKET.delete(key);
 		throw e;

@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { DEFAULT_SHARE_DAYS, FREE_STORAGE_BYTES, MAX_SHARE_DAYS } from "../shared/limits";
 import { errorStatus } from "./drive-do";
-import { abortUpload, beginUpload, completeUpload, serveFile, uploadPart } from "./files";
+import { abortUpload, beginUpload, completeUpload, copyFile, serveFile, uploadPart } from "./files";
 import { sameOriginOnly } from "./same-origin";
 import { driveStub, type Env } from "./types";
 
@@ -71,11 +71,20 @@ api.post("/folders", async (c) => {
 });
 
 api.patch("/files/:id", async (c) => {
-	const b = await body(c, z.object({ name: z.string().optional(), parentId: parentId.optional(), starred: z.boolean().optional() }));
+	const b = await body(
+		c,
+		z.object({
+			name: z.string().optional(),
+			parentId: parentId.optional(),
+			starred: z.boolean().optional(),
+			color: z.union([z.string().regex(/^#[0-9a-fA-F]{6}$/), z.null()]).optional(),
+		}),
+	);
 	const drive = driveStub(c.env);
 	const itemId = id.parse(c.req.param("id"));
-	const { starred, ...rest } = b;
+	const { starred, color, ...rest } = b;
 	let item = starred === undefined ? null : await drive.setStarred(itemId, starred);
+	if (color !== undefined) item = await drive.setColor(itemId, color ? color.toLowerCase() : null);
 	if (rest.name !== undefined || rest.parentId !== undefined) item = await drive.update(itemId, rest);
 	return item ? c.json(item) : c.json(await drive.getItem(itemId));
 });
@@ -91,6 +100,8 @@ api.delete("/files/:id", async (c) => {
 	if (c.req.query("permanent") === "1") return c.json({ deleted: await drive.purge(itemId) });
 	return c.json(await drive.trash(itemId));
 });
+
+api.post("/files/:id/copy", async (c) => c.json(await copyFile(c.env, id.parse(c.req.param("id"))), 201));
 
 api.post("/files/:id/restore", async (c) => c.json(await driveStub(c.env).restore(id.parse(c.req.param("id")))));
 

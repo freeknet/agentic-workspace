@@ -50,6 +50,10 @@ export interface Drive {
 	open: (item: Item, siblings?: Item[]) => void;
 	download: (items: Item[]) => void;
 	star: (items: Item[], on: boolean) => Promise<void>;
+	/** "Make a copy" of files, next to each original. */
+	copy: (items: Item[]) => Promise<void>;
+	/** Set or clear the colour of folders. */
+	setColor: (items: Item[], color: string | null) => Promise<void>;
 	trash: (items: Item[]) => Promise<void>;
 	restore: (items: Item[]) => Promise<void>;
 	purge: (items: Item[]) => void;
@@ -65,6 +69,7 @@ export function useDrive(): Drive {
 
 import { usePrefs } from "~/lib/prefs";
 import { confirmDialog } from "~/lib/confirm";
+import { downloadFolderZip } from "~/lib/folderZip";
 
 const VIEW_KEY = "drive-view";
 const DETAILS_KEY = "drive-details-open";
@@ -191,6 +196,8 @@ export function DriveProvider({ children, navigateTo }: { children: ReactNode; n
 				else d.preview(item, siblings);
 			},
 			download: (items) => {
+				// Folders come down as one .zip each, built in the browser.
+				for (const f of items.filter((i) => i.kind === "folder")) void downloadFolderZip(f, notify);
 				const files = items.filter((i) => i.kind === "file");
 				files.forEach((f, n) =>
 					setTimeout(() => {
@@ -202,11 +209,22 @@ export function DriveProvider({ children, navigateTo }: { children: ReactNode; n
 						a.remove();
 					}, n * 400),
 				);
-				if (items.some((i) => i.kind === "folder")) notify("Folders can't be downloaded yet; open them to download files", { severity: "info" });
 			},
 			star: (items, on) =>
 				batch(items, (i) => api.setStarred(i.id, on), on ? `Starred ${label(items)}` : `Removed ${label(items)} from Starred`, (i) =>
 					api.setStarred(i.id, !on),
+				),
+			copy: async (items) => {
+				const files = items.filter((i) => i.kind === "file");
+				if (!files.length) return;
+				notify(files.length === 1 ? `Copying "${files[0].name}"…` : `Copying ${plural(files.length, "file")}…`, { severity: "info" });
+				await batch(files, (i) => api.copy(i.id), files.length === 1 ? `Made a copy of "${files[0].name}"` : `Copied ${plural(files.length, "file")}`);
+			},
+			setColor: (items, color) =>
+				batch(
+					items.filter((i) => i.kind === "folder"),
+					(i) => api.setColor(i.id, color),
+					color ? "Folder colour changed" : "Folder colour reset",
 				),
 			trash: async (items) => {
 				if (usePrefs.getState().confirmTrash) {

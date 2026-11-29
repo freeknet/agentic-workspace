@@ -254,3 +254,33 @@ describe("cross-site request guard", () => {
 		expect((await call("GET", "/api/files", undefined, evil)).status).toBe(200);
 	});
 });
+
+describe("copies and folder colours", () => {
+	it("makes a copy next to the original with its own bytes", async () => {
+		const folder = (await call("POST", "/api/folders", { parentId: null, name: "Copies" })).data;
+		const file = await upload("plan.txt", "the plan", folder.id);
+		const first = await call("POST", `/api/files/${file.id}/copy`);
+		expect(first.status).toBe(201);
+		expect(first.data.name).toBe("Copy of plan.txt");
+		expect(first.data.parent_id).toBe(folder.id);
+		expect(first.data.id).not.toBe(file.id);
+		const second = await call("POST", `/api/files/${file.id}/copy`);
+		expect(second.data.name).toBe("Copy of plan (2).txt");
+		expect((await call("GET", `/api/files/${first.data.id}/content`)).data).toBe("the plan");
+		// Deleting the original for good leaves the copy readable.
+		await call("DELETE", `/api/files/${file.id}`);
+		await call("DELETE", `/api/files/${file.id}?permanent=1`);
+		expect((await call("GET", `/api/files/${first.data.id}/content`)).data).toBe("the plan");
+		expect((await call("POST", `/api/files/${folder.id}/copy`)).status).toBe(404);
+	});
+
+	it("sets and clears a folder colour, files can't have one", async () => {
+		const folder = (await call("POST", "/api/folders", { parentId: null, name: "Coloured" })).data;
+		const set = await call("PATCH", `/api/files/${folder.id}`, { color: "#4986E7" });
+		expect(set.data.color).toBe("#4986e7");
+		expect((await call("PATCH", `/api/files/${folder.id}`, { color: "blue" })).status).toBe(400);
+		expect((await call("PATCH", `/api/files/${folder.id}`, { color: null })).data.color).toBeNull();
+		const file = await upload("x.txt", "x");
+		expect((await call("PATCH", `/api/files/${file.id}`, { color: "#ffffff" })).status).toBe(400);
+	});
+});

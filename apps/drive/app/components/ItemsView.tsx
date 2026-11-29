@@ -48,7 +48,7 @@ function isTyping(): boolean {
 function ItemIcon({ item, size = 24 }: { item: Item; size?: number }) {
 	const { icon: Icon, color } = KIND_STYLE[fileKind(item)];
 	// Folders get a steady rainbow colour each, so they're easy to tell apart.
-	return <Icon sx={{ fontSize: size, color: item.kind === "folder" ? rainbowFor(item.id) : color, flexShrink: 0 }} />;
+	return <Icon sx={{ fontSize: size, color: item.kind === "folder" ? (item.color ?? rainbowFor(item.id)) : color, flexShrink: 0 }} />;
 }
 
 /**

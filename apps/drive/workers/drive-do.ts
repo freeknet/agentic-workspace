@@ -19,6 +19,8 @@ export type Item = {
 	source: string | null;
 	/** 1 when starred. */
 	starred: number;
+	/** Folder colour (#rrggbb), chosen by the user; null for the default. */
+	color: string | null;
 };
 
 export type Upload = {
@@ -95,6 +97,8 @@ const MIGRATIONS = [
 	// Starred items and the Recent view.
 	`ALTER TABLE items ADD COLUMN starred INTEGER NOT NULL DEFAULT 0;
 	CREATE INDEX IF NOT EXISTS items_updated ON items (updated_at);`,
+	// Folder colours.
+	`ALTER TABLE items ADD COLUMN color TEXT;`,
 ];
 
 const DAY_MS = 86_400_000;
@@ -208,6 +212,30 @@ export class DriveDO extends DurableObject<Env> {
 		if (!item || item.trashed_at) throw new DriveError("Not found", 404);
 		this.sql.exec("UPDATE items SET starred = ? WHERE id = ?", starred ? 1 : 0, id);
 		return this.row(id)!;
+	}
+
+	/** Set or clear a folder's colour, without touching the modified time. */
+	setColor(id: string, color: string | null): Item {
+		const item = this.row(id);
+		if (!item || item.trashed_at) throw new DriveError("Not found", 404);
+		if (item.kind !== "folder") throw new DriveError("Only folders have a colour");
+		this.sql.exec("UPDATE items SET color = ? WHERE id = ?", color, id);
+		return this.row(id)!;
+	}
+
+	/** A name not yet used in this folder: "Copy of x.pdf", then "Copy of x (2).pdf"… */
+	freeName(parentId: string | null, wanted: string): string {
+		const taken = new Set(
+			[...this.sql.exec<{ name: string }>("SELECT name FROM items WHERE parent_id IS ? AND trashed_at IS NULL", parentId)].map((r) => r.name.toLowerCase()),
+		);
+		if (!taken.has(wanted.toLowerCase())) return wanted;
+		const dot = wanted.lastIndexOf(".");
+		const [stem, ext] = dot > 0 ? [wanted.slice(0, dot), wanted.slice(dot)] : [wanted, ""];
+		for (let n = 2; n < 1000; n++) {
+			const name = `${stem} (${n})${ext}`;
+			if (!taken.has(name.toLowerCase())) return name;
+		}
+		return `${stem} (${Date.now()})${ext}`;
 	}
 
 	listTrash(): Item[] {

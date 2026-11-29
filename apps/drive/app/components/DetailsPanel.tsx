@@ -70,7 +70,9 @@ export function DetailsPanel({ items }: { items: Item[] }) {
 		queryFn: () => api.shares(one!.id),
 		enabled: !!one && one.kind === "file" && !one.trashed_at,
 	});
-	const style = one ? KIND_STYLE[fileKind(one)] : null;
+	const kindStyle = one ? KIND_STYLE[fileKind(one)] : null;
+	// Folders wear their own colour here too, as in the grid.
+	const style = kindStyle && one?.kind === "folder" ? { ...kindStyle, color: one.color ?? rainbowFor(one.id) } : kindStyle;
 
 	return (
 		<Box component="aside" aria-label="File information" sx={{ width: { xs: 1, md: 340 }, flexShrink: 0, bgcolor: "background.paper", borderRadius: { md: 3 }, p: 2.5, overflow: "auto" }}>
