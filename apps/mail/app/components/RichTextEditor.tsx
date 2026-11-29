@@ -27,7 +27,9 @@ import { TextStyle } from "@tiptap/extension-text-style";
 import Underline from "@tiptap/extension-underline";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
+import InsertEmoticonOutlinedIcon from "@mui/icons-material/InsertEmoticonOutlined";
+import { EmojiPicker } from "./EmojiPicker";
 
 interface RichTextEditorProps {
 	value: string;
@@ -68,6 +70,7 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
 		}
 	}, [value, editor]);
 
+	const [emojiAnchor, setEmojiAnchor] = useState<HTMLElement | null>(null);
 	const setLink = useCallback(() => {
 		if (!editor) return;
 		const previousUrl = editor.getAttributes("link").href;
@@ -87,7 +90,7 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
 		icon: React.ReactNode;
 		active?: boolean;
 		disabled?: boolean;
-		onClick: () => void;
+		onClick: (e: React.MouseEvent<HTMLElement>) => void;
 	}> = [
 		{
 			title: "Bold",
@@ -152,6 +155,11 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
 					},
 				]
 			: []),
+		{
+			title: "Emoji",
+			icon: <InsertEmoticonOutlinedIcon fontSize="small" />,
+			onClick: (e) => setEmojiAnchor(e.currentTarget),
+		},
 		{
 			title: "Horizontal rule",
 			icon: <HorizontalRuleIcon fontSize="small" />,
@@ -222,6 +230,7 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
 			<Box sx={{ flex: 1, overflowY: "auto" }}>
 				<EditorContent editor={editor} />
 			</Box>
+			<EmojiPicker anchor={emojiAnchor} onClose={() => setEmojiAnchor(null)} onPick={(e) => editor.chain().focus().insertContent(e).run()} />
 		</Box>
 	);
 }

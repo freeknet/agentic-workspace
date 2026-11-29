@@ -50,9 +50,21 @@ interface Prefs {
 	keyboardShortcuts: boolean;
 	/** Replying from the inbox also archives the conversation (Gmail's "Send & archive"). */
 	sendAndArchive: boolean;
+	/** Phone swipe actions, as in Gmail's app. */
+	swipeRight: SwipeChoice;
+	swipeLeft: SwipeChoice;
 	set: <K extends keyof Prefs>(key: K, value: Prefs[K]) => void;
 	reset: () => void;
 }
+
+export type SwipeChoice = "archive" | "trash" | "read" | "snooze" | "none";
+export const SWIPE_CHOICES: { value: SwipeChoice; label: string }[] = [
+	{ value: "archive", label: "Archive" },
+	{ value: "trash", label: "Delete" },
+	{ value: "read", label: "Mark as read / unread" },
+	{ value: "snooze", label: "Snooze" },
+	{ value: "none", label: "None" },
+];
 
 export const DEFAULT_PREFS = {
 	accent: "blue" as Accent,
@@ -70,6 +82,8 @@ export const DEFAULT_PREFS = {
 	refreshSeconds: 30 as const,
 	keyboardShortcuts: true,
 	sendAndArchive: false,
+	swipeRight: "archive" as SwipeChoice,
+	swipeLeft: "archive" as SwipeChoice,
 };
 
 export const usePrefs = create<Prefs>()(

@@ -1,42 +1,65 @@
-import ArchiveOutlinedIcon from "@mui/icons-material/ArchiveOutlined";
 import Box from "@mui/material/Box";
 import { type ReactNode, useRef, useState } from "react";
 
 /** How far (share of the row's width) a swipe must go to count. */
 const THRESHOLD = 0.35;
 
+export interface SwipeAction {
+	label: string;
+	icon: ReactNode;
+	/** Strip colour once the swipe has gone far enough. */
+	color: string;
+	/** Return (or resolve to) false when it didn't happen (a confirmation was declined): the row comes back. */
+	run: () => unknown;
+	/** The row leaves the list (archive, delete); otherwise it springs back (read, snooze). */
+	removes?: boolean;
+}
+
 /**
- * Gmail's swipe: on a touch screen, drag a row sideways to archive it. The
- * row follows the finger over a green "Archive" strip, and springs back if
- * let go early. Mouse and pen are left alone, and vertical scrolling wins
- * when the drag starts up or down.
+ * Gmail's swipe: on a touch screen, drag a row sideways to act on it. Each
+ * direction has its own action (Settings > Swipe actions); the row follows
+ * the finger over a strip naming it, and springs back if let go early.
+ * Mouse and pen are left alone, and vertical scrolling wins when the drag
+ * starts up or down.
  */
-export function SwipeRow({ children, onSwipe, disabled, label = "Archive", icon = <ArchiveOutlinedIcon /> }: { children: ReactNode; onSwipe: () => void; disabled?: boolean; label?: string; icon?: ReactNode }) {
+export function SwipeRow({ children, right, left, disabled }: { children: ReactNode; right?: SwipeAction | null; left?: SwipeAction | null; disabled?: boolean }) {
 	const [dx, setDx] = useState(0);
 	const [dragging, setDragging] = useState(false);
 	const start = useRef<{ x: number; y: number; width: number; axis: "x" | "y" | null } | null>(null);
 	const swallowClick = useRef(false);
+	const off = disabled || (!right && !left);
+	const actionFor = (d: number) => (d > 0 ? right : d < 0 ? left : null) ?? null;
 
 	const end = () => {
 		const s = start.current;
 		start.current = null;
 		setDragging(false);
 		if (!s || s.axis !== "x") return;
-		if (Math.abs(dx) > s.width * THRESHOLD) {
-			// Slide the rest of the way out, then archive (the list collapses the row).
-			setDx(dx > 0 ? s.width : -s.width);
-			setTimeout(onSwipe, 160);
+		const action = actionFor(dx);
+		if (action && Math.abs(dx) > s.width * THRESHOLD) {
+			if (action.removes) {
+				// Slide the rest of the way out, then act (the list collapses the row).
+				setDx(dx > 0 ? s.width : -s.width);
+				setTimeout(async () => {
+					// Declined (e.g. "Delete?" answered No): bring the row back.
+					if ((await action.run()) === false) setDx(0);
+				}, 160);
+			} else {
+				setDx(0);
+				action.run();
+			}
 		} else {
 			setDx(0);
 		}
 	};
 
+	const action = actionFor(dx);
 	const past = start.current ? Math.abs(dx) > start.current.width * THRESHOLD : false;
 	return (
 		<Box
 			sx={{ position: "relative", overflow: "hidden", touchAction: "pan-y" }}
 			onPointerDown={(e) => {
-				if (disabled || e.pointerType !== "touch") return;
+				if (off || e.pointerType !== "touch") return;
 				start.current = { x: e.clientX, y: e.clientY, width: e.currentTarget.offsetWidth, axis: null };
 			}}
 			onPointerMove={(e) => {
@@ -53,7 +76,8 @@ export function SwipeRow({ children, onSwipe, disabled, label = "Archive", icon 
 						e.currentTarget.setPointerCapture(e.pointerId);
 					}
 				}
-				if (s.axis === "x") setDx(mx);
+				// A direction with no action only gives a little.
+				if (s.axis === "x") setDx(actionFor(mx) ? mx : Math.sign(mx) * Math.min(Math.abs(mx), 24));
 			}}
 			onPointerUp={end}
 			onPointerCancel={end}
@@ -66,7 +90,7 @@ export function SwipeRow({ children, onSwipe, disabled, label = "Archive", icon 
 				}
 			}}
 		>
-			{dx !== 0 && (
+			{dx !== 0 && action && (
 				<Box
 					aria-hidden
 					sx={{
@@ -77,15 +101,15 @@ export function SwipeRow({ children, onSwipe, disabled, label = "Archive", icon 
 						justifyContent: dx > 0 ? "flex-start" : "flex-end",
 						gap: 1,
 						px: 3,
-						bgcolor: past ? "success.main" : "action.selected",
-						color: past ? "success.contrastText" : "text.secondary",
+						bgcolor: past ? action.color : "action.selected",
+						color: past ? "#fff" : "text.secondary",
 						transition: "background-color .15s",
 						fontWeight: 500,
 						fontSize: 14,
 					}}
 				>
-					{icon}
-					{label}
+					{action.icon}
+					{action.label}
 				</Box>
 			)}
 			<Box

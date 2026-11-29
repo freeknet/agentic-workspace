@@ -33,7 +33,7 @@ import { useMailbox, useUpdateMailbox } from "~/queries/mailboxes";
 import api from "~/services/api";
 import { useToast } from "~/lib/toast";
 import { AGENT_MODELS, DEFAULT_AGENT_MODEL } from "shared/ai-models";
-import { ACCENTS, DEFAULT_PREFS, FONT_SIZES, usePrefs, type Accent, type Density, type FontSize, type ReadingPane } from "~/lib/prefs";
+import { ACCENTS, DEFAULT_PREFS, FONT_SIZES, SWIPE_CHOICES, usePrefs, type Accent, type Density, type FontSize, type ReadingPane, type SwipeChoice } from "~/lib/prefs";
 import { useShellLayout } from "~/shell/layout";
 import { ViewHeader } from "~/shell/View";
 import { usePushNotifications } from "~/lib/push";
@@ -509,6 +509,21 @@ export default function SettingsRoute() {
 								<MenuItem value={15}>Every 15 seconds</MenuItem>
 								<MenuItem value={30}>Every 30 seconds</MenuItem>
 								<MenuItem value={60}>Every minute</MenuItem>
+							</TextField>
+							{/* Phones and tablets: swipe a message sideways. */}
+							<TextField select label="Swipe right" value={prefs.swipeRight} onChange={(e) => prefs.set("swipeRight", e.target.value as SwipeChoice)} size="small" helperText="On touch screens">
+								{SWIPE_CHOICES.map((c) => (
+									<MenuItem key={c.value} value={c.value}>
+										{c.label}
+									</MenuItem>
+								))}
+							</TextField>
+							<TextField select label="Swipe left" value={prefs.swipeLeft} onChange={(e) => prefs.set("swipeLeft", e.target.value as SwipeChoice)} size="small" helperText="On touch screens">
+								{SWIPE_CHOICES.map((c) => (
+									<MenuItem key={c.value} value={c.value}>
+										{c.label}
+									</MenuItem>
+								))}
 							</TextField>
 						</Box>
 						<Typography variant="caption" color="text.secondary">

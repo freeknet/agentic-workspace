@@ -41,7 +41,7 @@ import MailboxSplitView from "~/components/MailboxSplitView";
 import { DeliveryBadge } from "~/components/DeliveryBadge";
 import { getSnippetText } from "~/lib/utils";
 import { confirmDialog } from "~/lib/confirm";
-import { rowPadding, usePrefs } from "~/lib/prefs";
+import { rowPadding, type SwipeChoice, usePrefs } from "~/lib/prefs";
 import { useToast } from "~/lib/toast";
 import api from "~/services/api";
 import { useDeleteEmail, useEmails, useMarkThreadRead, useMoveEmail, useUpdateEmail } from "~/queries/emails";
@@ -72,6 +72,7 @@ import DoneAllIcon from "@mui/icons-material/DoneAll";
 import ScheduleSendOutlinedIcon from "@mui/icons-material/ScheduleSendOutlined";
 import CancelScheduleSendOutlinedIcon from "@mui/icons-material/CancelScheduleSendOutlined";
 import { setListNav } from "~/lib/listNav";
+import type { SwipeAction } from "~/components/SwipeRow";
 
 const FOLDER_EMPTY_STATES: Record<
 	string,
@@ -601,7 +602,7 @@ export default function EmailListRoute() {
 							destructive: true,
 						},
 			);
-			if (!ok) return;
+			if (!ok) return false;
 		}
 		setBulkBusy(true);
 		try {
@@ -759,6 +760,32 @@ export default function EmailListRoute() {
 		return () => window.removeEventListener("mail:drop", on);
 	}, []);
 
+	/** What a swipe does on this row (Settings > Swipe actions), or null where it doesn't apply. */
+	const swipeAction = (choice: SwipeChoice, email: Email, index: number): SwipeAction | null => {
+		switch (choice) {
+			case "archive":
+				if (folder === Folders.ARCHIVE || folder === Folders.TRASH || folder === Folders.DRAFT) return null;
+				return { label: "Archive", icon: <ArchiveOutlinedIcon />, color: "#1e8e3e", removes: true, run: () => void bulkMove(Folders.ARCHIVE, [email.id]) };
+			case "trash":
+				return { label: folder === Folders.TRASH ? "Delete forever" : "Delete", icon: <DeleteOutlinedIcon />, color: "#d93025", removes: true, run: () => bulkDelete([email.id]) };
+			case "read": {
+				if (folder === Folders.DRAFT) return null;
+				const unread = hasUnread(email);
+				return {
+					label: unread ? "Mark as read" : "Mark as unread",
+					icon: unread ? <MarkEmailReadOutlinedIcon /> : <MarkEmailUnreadOutlinedIcon />,
+					color: "#1a73e8",
+					run: () => void bulkUpdate({ read: unread }, [email.id]),
+				};
+			}
+			case "snooze":
+				if (!canSnooze) return null;
+				return { label: "Snooze", icon: <SnoozeIcon />, color: "#e8710a", run: () => openSnooze([email.id], document.querySelector(`[data-row="${index}"]`)) };
+			default:
+				return null;
+		}
+	};
+
 	// Thread-aware helpers
 	const hasUnread = (email: Email): boolean => {
 		if (email.thread_unread_count !== undefined) {
@@ -816,6 +843,8 @@ export default function EmailListRoute() {
 	const [snoozeAt, setSnoozeAt] = useState<{ top: number; left: number; ids: string[]; open: boolean } | null>(null);
 	const { snooze, unsnooze } = useSnoozeActions(mailboxId);
 	const inSnoozed = folder === Folders.SNOOZED;
+	const swipeRight = usePrefs((p) => p.swipeRight);
+	const swipeLeft = usePrefs((p) => p.swipeLeft);
 	const inScheduled = folder === SCHEDULED_VIEW;
 	/** Cancel scheduled sends: they go back to Drafts, as Gmail does. */
 	async function cancelScheduled(ids: string[]) {
@@ -1099,10 +1128,7 @@ export default function EmailListRoute() {
 							const unread = hasUnread(email);
 							const row = (
 								<Collapse key={email.id} timeout={200}>
-								<SwipeRow
-									disabled={folder === Folders.ARCHIVE || folder === Folders.TRASH || folder === Folders.DRAFT || inScheduled}
-									onSwipe={() => void bulkMove(Folders.ARCHIVE, [email.id])}
-								>
+								<SwipeRow disabled={inScheduled} right={swipeAction(swipeRight, email, index)} left={swipeAction(swipeLeft, email, index)}>
 								<Box
 									className="mail-row"
 									role="button"
