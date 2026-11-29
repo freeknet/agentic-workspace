@@ -26,6 +26,7 @@ import Switch from "@mui/material/Switch";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { useQuery } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
 import { useParams } from "react-router";
 import { formatBytes } from "~/lib/utils";
@@ -42,6 +43,8 @@ import QuickreplyOutlinedIcon from "@mui/icons-material/QuickreplyOutlined";
 import { TemplatesSettings } from "~/components/Templates";
 import FilterAltOutlinedIcon from "@mui/icons-material/FilterAltOutlined";
 import { FiltersSettings } from "~/components/Filters";
+import CloudOffOutlinedIcon from "@mui/icons-material/CloudOffOutlined";
+import { clearOfflineData, usePendingChanges } from "~/lib/offline";
 
 // Placeholder shown in the textarea when no custom prompt is set.
 // The authoritative default prompt lives in workers/agent/index.ts (DEFAULT_SYSTEM_PROMPT).
@@ -123,6 +126,41 @@ function NotificationsSection({ mailboxId }: { mailboxId: string | undefined }) 
 					{note[status]}
 				</Typography>
 			)}
+		</Section>
+	);
+}
+
+/** Offline reading: what's saved on this device, and clearing it. */
+function OfflineSection() {
+	const queryClient = useQueryClient();
+	const toast = useToast();
+	const pending = usePendingChanges();
+	const [, force] = useState(0);
+	const saved = queryClient
+		.getQueryCache()
+		.findAll({ queryKey: ["emails"] })
+		.filter((q) => q.state.status === "success" && typeof q.queryKey[2] === "string" && q.queryKey[2] !== "thread").length;
+	return (
+		<Section icon={<CloudOffOutlinedIcon fontSize="small" sx={{ color: "#5f6368" }} />} title="Offline">
+			<Typography variant="body2">
+				{saved ? `${saved.toLocaleString()} message${saved === 1 ? "" : "s"} saved on this device` : "Nothing saved on this device yet"}
+				{pending ? `, ${pending} change${pending === 1 ? "" : "s"} waiting to be sent` : ""}.
+			</Typography>
+			<Typography variant="caption" color="text.secondary" sx={captionSx}>
+				Mail you open, and the newest 25 inbox conversations, are kept for a week so you can read them without a connection. Archive, delete, read, star, snooze and mute work offline and are sent when you reconnect. Signing out clears it.
+			</Typography>
+			<Button
+				size="small"
+				variant="outlined"
+				sx={{ mt: 1.5 }}
+				onClick={async () => {
+					await clearOfflineData();
+					force((n) => n + 1);
+					toast.add({ title: "Offline data cleared" });
+				}}
+			>
+				Clear offline data
+			</Button>
 		</Section>
 	);
 }
@@ -538,6 +576,7 @@ export default function SettingsRoute() {
 				</Section>
 
 				<NotificationsSection mailboxId={mailboxId} />
+				<OfflineSection />
 
 				<Section icon={<AttachFileOutlinedIcon fontSize="small" sx={{ color: "#fa7b17" }} />} title="Signature">
 					<Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>

@@ -9,7 +9,7 @@ import IconButton from "@mui/material/IconButton";
 import Snackbar from "@mui/material/Snackbar";
 import Tooltip from "@mui/material/Tooltip";
 import { useColorScheme } from "@mui/material/styles";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router";
 
 /** Title-bar colours: theme.ts `background.default` for each scheme. */
@@ -34,6 +34,23 @@ export function PwaHead({ title }: { title: string }) {
 			<meta name="apple-mobile-web-app-status-bar-style" content="default" />
 		</>
 	);
+}
+
+/** The built JS and CSS for every route (from React Router's manifest), for offline use. */
+function appModules(): string[] {
+	const m = (window as unknown as { __reactRouterManifest?: { entry?: { module?: string; imports?: string[] }; routes?: Record<string, { module?: string; imports?: string[]; css?: string[] }> } }).__reactRouterManifest;
+	if (!m) return [];
+	const urls = new Set<string>();
+	const add = (u?: string) => u && u.startsWith("/assets/") && urls.add(u);
+	add(m.entry?.module);
+	m.entry?.imports?.forEach(add);
+	for (const r of Object.values(m.routes ?? {})) {
+		add(r.module);
+		r.imports?.forEach(add);
+		r.css?.forEach(add);
+	}
+	for (const l of document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"][href^="/assets/"]')) add(l.getAttribute("href") ?? undefined);
+	return [...urls];
 }
 
 // ── Install prompt ──────────────────────────────────────────────────────────
@@ -94,7 +111,7 @@ export function InstallButton({ name }: { name: string }) {
  * is ready (reload to use it) and you're offline. Render once, inside the router.
  * `shareLanding` is where shared files and text land (the page reads ?share=).
  */
-export function PwaSupport({ name, shareLanding }: { name: string; shareLanding: string }) {
+export function PwaSupport({ name, shareLanding, offlineMessage }: { name: string; shareLanding: string; offlineMessage?: ReactNode }) {
 	const navigate = useNavigate();
 	const [waiting, setWaiting] = useState<ServiceWorker | null>(null);
 	// A deploy changes the page's build manifest; an open tab notices and offers a reload.
@@ -128,6 +145,8 @@ export function PwaSupport({ name, shareLanding }: { name: string; shareLanding:
 			.then((reg) => {
 				registration = reg;
 				watch(reg);
+				// Keep every page's code, so screens not opened yet still work offline.
+				sw.ready.then((ready) => ready.active?.postMessage({ type: "PRECACHE", urls: appModules() })).catch(() => {});
 				timer = setInterval(check, 60 * 60 * 1000);
 			})
 			.catch((e) => console.warn("Service worker registration failed:", e));
@@ -230,7 +249,7 @@ export function PwaSupport({ name, shareLanding }: { name: string; shareLanding:
 			/>
 			<Snackbar
 				open={offline && !waiting && !stale}
-				message="You're offline. Changes won't save until you reconnect."
+				message={offlineMessage ?? "You're offline. Changes won't save until you reconnect."}
 				anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
 			/>
 		</>

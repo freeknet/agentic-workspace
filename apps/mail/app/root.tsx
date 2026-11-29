@@ -12,7 +12,7 @@ import { ThemeProvider } from "@mui/material/styles";
 import Typography from "@mui/material/Typography";
 import CloudOffIcon from "@mui/icons-material/CloudOffOutlined";
 import { MutationCache, QueryClient, QueryClientProvider, useIsFetching, useIsMutating } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
 	isRouteErrorResponse,
 	Links,
@@ -29,6 +29,9 @@ import { theme } from "~/theme";
 import { PwaHead, PwaSupport } from "~/shell/pwa";
 import { TopProgress } from "~/shell/Toast";
 import "./index.css";
+import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
+import { BUSTER, clearOfflineData, PERSIST_MAX_AGE, persister, shouldSave, startOffline, usePendingChanges } from "~/lib/offline";
+import { onSignOut } from "~/shell/AccountMenu";
 
 function makeQueryClient() {
 	return new QueryClient({
@@ -43,8 +46,12 @@ function makeQueryClient() {
 					}
 					return failureCount < 2;
 				},
+				// Saved mail is shown while offline; keep it a week (offline.ts).
+				gcTime: PERSIST_MAX_AGE,
 			},
+			mutations: { networkMode: "always" },
 		},
+		// Offline, the API layer queues the change, so mutations shouldn't pause.
 		mutationCache: new MutationCache({
 			onError: (error) => {
 				// Global fallback for mutations that don't handle errors themselves.
@@ -110,16 +117,34 @@ export function HydrateFallback() {
 	);
 }
 
+/** What the offline notice says in Mail: saved mail is shown and changes wait. */
+function OfflineNotice() {
+	const pending = usePendingChanges();
+	return (
+		<>
+			You're offline. Showing saved mail
+			{pending ? `; ${pending} change${pending === 1 ? "" : "s"} will be sent when you reconnect` : ""}.
+		</>
+	);
+}
+
 export default function App() {
 	// Use useState to ensure each SSR request gets a fresh client while the
 	// browser reuses the same singleton across navigations.
 	const [queryClient] = useState(getQueryClient);
+	useEffect(() => {
+		startOffline(queryClient);
+		return onSignOut(clearOfflineData);
+	}, [queryClient]);
 	return (
-		<QueryClientProvider client={queryClient}>
+		<PersistQueryClientProvider
+			client={queryClient}
+			persistOptions={{ persister, maxAge: PERSIST_MAX_AGE, buster: BUSTER, dehydrateOptions: { shouldDehydrateQuery: shouldSave } }}
+		>
 			<Outlet />
-			<PwaSupport name="Mail" shareLanding="/compose" />
+			<PwaSupport name="Mail" shareLanding="/compose" offlineMessage={<OfflineNotice />} />
 			<LoadingBar />
-		</QueryClientProvider>
+		</PersistQueryClientProvider>
 	);
 }
 

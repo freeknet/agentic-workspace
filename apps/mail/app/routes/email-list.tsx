@@ -75,6 +75,7 @@ import { setListNav } from "~/lib/listNav";
 import type { SwipeAction } from "~/components/SwipeRow";
 import { haptic, usePullToRefresh } from "~/shell/device";
 import { PullIndicator } from "~/shell/PullIndicator";
+import { prefetchForOffline } from "~/lib/offline";
 
 const FOLDER_EMPTY_STATES: Record<
 	string,
@@ -351,6 +352,11 @@ export default function EmailListRoute() {
 		queryClient.invalidateQueries({ queryKey: ["emails", mailboxId] });
 		queryClient.invalidateQueries({ queryKey: queryKeys.folders.list(mailboxId) });
 	};
+	// Offline reading: the newest inbox conversations are fetched in the background.
+	useEffect(() => {
+		if (!mailboxId || folder !== Folders.INBOX || !emails.length) return;
+		prefetchForOffline(queryClient, mailboxId, emails, (id) => api.getEmail(mailboxId, id), (t) => api.getThread(mailboxId, t));
+	}, [mailboxId, folder, emails, queryClient]);
 	const { pull, busy: pulling } = usePullToRefresh(listRef, () =>
 		mailboxId
 			? Promise.all([queryClient.refetchQueries({ queryKey: ["emails", mailboxId] }), queryClient.refetchQueries({ queryKey: queryKeys.folders.list(mailboxId) })])

@@ -3,6 +3,7 @@
 //     https://opensource.org/licenses/Apache-2.0
 
 import type { Email, Folder, Mailbox, QueuedSend } from "~/types";
+import { canQueue, queueChange } from "~/lib/offline";
 
 const REQUEST_TIMEOUT_MS = 30_000;
 
@@ -22,6 +23,13 @@ async function request<T>(
 	url: string,
 	options: RequestInit = {},
 ): Promise<T> {
+	const method = (options.method ?? "GET").toUpperCase();
+	// Offline: archive, delete, read, star… wait in a queue and show at once.
+	const queueable = method !== "GET" && typeof window !== "undefined" && canQueue(url, method);
+	if (queueable && !navigator.onLine) {
+		queueChange(url, method, options.body as string | undefined);
+		return undefined as T;
+	}
 	const controller = new AbortController();
 	const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
@@ -31,14 +39,24 @@ async function request<T>(
 		: controller.signal;
 
 	try {
-		const res = await fetch(url, {
-			...options,
-			signal,
-			headers: {
-				"Content-Type": "application/json",
-				...(options.headers as Record<string, string>),
-			},
-		});
+		let res: Response;
+		try {
+			res = await fetch(url, {
+				...options,
+				signal,
+				headers: {
+					"Content-Type": "application/json",
+					...(options.headers as Record<string, string>),
+				},
+			});
+		} catch (e) {
+			// The connection dropped mid-request (not a timeout or cancel): queue it.
+			if (queueable && e instanceof TypeError) {
+				queueChange(url, method, options.body as string | undefined);
+				return undefined as T;
+			}
+			throw e;
+		}
 
 		if (!res.ok) {
 			const body = await res.json().catch(() => ({}));
