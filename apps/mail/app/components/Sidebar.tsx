@@ -25,7 +25,7 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { type FormEvent, useMemo, useState } from "react";
 import { Link as RouterLink, useLocation, useNavigate, useParams } from "react-router";
-import { Folders, SYSTEM_FOLDER_IDS } from "shared/folders";
+import { Folders, STARRED_VIEW, SYSTEM_FOLDER_IDS } from "shared/folders";
 import { useCreateFolder, useFolders } from "~/queries/folders";
 import { useMailbox } from "~/queries/mailboxes";
 import { useUIStore } from "~/hooks/useUIStore";
@@ -34,6 +34,9 @@ import { SidebarFooter, SidebarFrame, SidebarItem, SidebarPrimaryButton, Sidebar
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import { rainbowFor } from "~/theme";
 import { folderColor } from "~/lib/folders";
+import ReportGmailerrorredOutlinedIcon from "@mui/icons-material/ReportGmailerrorredOutlined";
+import SnoozeIcon from "@mui/icons-material/SnoozeOutlined";
+import StarBorderIcon from "@mui/icons-material/StarBorder";
 
 const FOLDER_ICONS: Record<string, React.ReactNode> = {
 	[Folders.INBOX]: <InboxOutlinedIcon />,
@@ -41,15 +44,24 @@ const FOLDER_ICONS: Record<string, React.ReactNode> = {
 	[Folders.DRAFT]: <DraftsOutlinedIcon />,
 	[Folders.ARCHIVE]: <ArchiveOutlinedIcon />,
 	[Folders.TRASH]: <DeleteOutlinedIcon />,
+	[Folders.SPAM]: <ReportGmailerrorredOutlinedIcon />,
+	[Folders.SNOOZED]: <SnoozeIcon />,
+	[STARRED_VIEW]: <StarBorderIcon />,
 };
 
+// Gmail's order. Starred is a view across folders; it has no unread count.
 const SYSTEM_FOLDER_LINKS = [
 	{ id: Folders.INBOX, label: "Inbox" },
+	{ id: STARRED_VIEW, label: "Starred" },
+	{ id: Folders.SNOOZED, label: "Snoozed" },
 	{ id: Folders.SENT, label: "Sent" },
 	{ id: Folders.DRAFT, label: "Drafts" },
 	{ id: Folders.ARCHIVE, label: "Archive" },
+	{ id: Folders.SPAM, label: "Spam" },
 	{ id: Folders.TRASH, label: "Trash" },
 ];
+/** Shown in the list above, so not again under "Folders". */
+const SHOWN_SYSTEM = new Set<string>([...SYSTEM_FOLDER_IDS, Folders.SPAM, Folders.SNOOZED]);
 
 export default function Sidebar() {
 	const { mailboxId } = useParams<{ mailboxId: string }>();
@@ -63,7 +75,7 @@ export default function Sidebar() {
 	const [newFolderName, setNewFolderName] = useState("");
 
 	const customFolders = useMemo(
-		() => folders.filter((f) => !(SYSTEM_FOLDER_IDS as readonly string[]).includes(f.id)),
+		() => folders.filter((f) => !SHOWN_SYSTEM.has(f.id)),
 		[folders],
 	);
 
@@ -129,7 +141,8 @@ export default function Sidebar() {
 			<Box sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
 				<List aria-label="Mail folders" disablePadding>
 					{SYSTEM_FOLDER_LINKS.map((folder) =>
-						folderRow(folder.id, folder.label, FOLDER_ICONS[folder.id], getUnreadCount(folder.id)),
+						// Only Inbox and Spam show a count, as in Gmail; snoozed and archived mail is out of the way.
+						folderRow(folder.id, folder.label, FOLDER_ICONS[folder.id], folder.id === Folders.INBOX || folder.id === Folders.SPAM ? getUnreadCount(folder.id) : undefined),
 					)}
 				</List>
 				<SidebarSection

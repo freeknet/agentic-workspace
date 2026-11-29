@@ -17,7 +17,11 @@ export const Folders = {
 	ARCHIVE: "archive",
 	TRASH: "trash",
 	SPAM: "spam",
+	SNOOZED: "snoozed",
 } as const;
+
+/** Not a stored folder: every starred message outside Spam and Trash. */
+export const STARRED_VIEW = "starred";
 
 export type FolderId = (typeof Folders)[keyof typeof Folders];
 
@@ -44,6 +48,8 @@ export const FOLDER_DISPLAY_NAMES: Record<string, string> = {
 	[Folders.ARCHIVE]: "Archive",
 	[Folders.TRASH]: "Trash",
 	[Folders.SPAM]: "Spam",
+	[Folders.SNOOZED]: "Snoozed",
+	[STARRED_VIEW]: "Starred",
 };
 
 /** Formatted string for tool parameter descriptions (agent + MCP). */

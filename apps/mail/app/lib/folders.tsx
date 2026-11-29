@@ -7,6 +7,8 @@ import ReportGmailerrorredOutlinedIcon from "@mui/icons-material/ReportGmailerro
 import SendOutlinedIcon from "@mui/icons-material/SendOutlined";
 import type { ReactNode } from "react";
 import { rainbowFor } from "~/theme";
+import StarBorderIcon from "@mui/icons-material/StarBorder";
+import SnoozeIcon from "@mui/icons-material/SnoozeOutlined";
 
 /** Each folder's rainbow colour: system folders fixed, yours by id. */
 const SYSTEM_COLORS: Record<string, string> = {
@@ -15,7 +17,9 @@ const SYSTEM_COLORS: Record<string, string> = {
 	draft: "#fa7b17",
 	archive: "#a142f4",
 	trash: "#ea4335",
-	spam: "#fbbc04",
+	spam: "#e37400",
+	starred: "#fbbc04",
+	snoozed: "#f538a0",
 };
 
 export function folderColor(id: string): string {
@@ -36,6 +40,10 @@ export function folderIcon(id: string, props: { fontSize?: "small" | "medium" | 
 			return <DeleteOutlinedIcon {...props} />;
 		case "spam":
 			return <ReportGmailerrorredOutlinedIcon {...props} />;
+		case "starred":
+			return <StarBorderIcon {...props} />;
+		case "snoozed":
+			return <SnoozeIcon {...props} />;
 		default:
 			return <FolderOutlinedIcon {...props} />;
 	}

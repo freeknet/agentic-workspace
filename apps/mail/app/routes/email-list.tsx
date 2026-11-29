@@ -35,7 +35,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { isTyping, useShortcuts } from "~/shell/Shortcuts";
-import { Folders } from "shared/folders";
+import { Folders, STARRED_VIEW } from "shared/folders";
 import { formatListDate } from "shared/dates";
 import MailboxSplitView from "~/components/MailboxSplitView";
 import { DeliveryBadge } from "~/components/DeliveryBadge";
@@ -63,6 +63,9 @@ import { NAV_BAR_HEIGHT } from "~/shell/NavBar";
 import { dateGroup, folderColor, folderIcon } from "~/lib/folders";
 import Stack from "@mui/material/Stack";
 import TaskAltIcon from "@mui/icons-material/TaskAlt";
+import SnoozeIcon from "@mui/icons-material/SnoozeOutlined";
+import { SnoozeMenu, useSnoozeActions } from "~/components/SnoozeMenu";
+import { formatSnoozeTime } from "~/lib/snooze";
 
 const FOLDER_EMPTY_STATES: Record<
 	string,
@@ -95,6 +98,16 @@ const FOLDER_EMPTY_STATES: Record<
 		icon: <ArchiveOutlinedIcon />,
 		title: "Archive is empty",
 		description: "Move emails here to keep your inbox clean without deleting them.",
+	},
+	[Folders.SNOOZED]: {
+		icon: <SnoozeIcon />,
+		title: "Nothing snoozed",
+		description: "Snooze a conversation to tuck it away; it comes back to your inbox, unread, at the time you pick.",
+	},
+	[STARRED_VIEW]: {
+		icon: <StarBorderIcon />,
+		title: "No starred messages",
+		description: "Star messages to find them here quickly, wherever they're filed.",
 	},
 	[Folders.TRASH]: {
 		icon: <DeleteOutlinedIcon />,
@@ -432,6 +445,11 @@ export default function EmailListRoute() {
 				const t = keyTargets();
 				if (t.length) void bulkDelete(t.map((r) => r.id));
 			},
+			b: () => {
+				const t = keyTargets();
+				if (!t.length || !canSnooze) return;
+				openSnooze(t.map((r) => r.id), document.querySelector(`[data-row="${emails.indexOf(t[0])}"]`));
+			},
 			s: () => {
 				const t = keyTargets();
 				if (t.length) void bulkUpdate({ starred: !t.every((r) => r.starred) }, t.map((r) => r.id));
@@ -521,7 +539,7 @@ export default function EmailListRoute() {
 				{ mailboxId, id, folderId: Folders.TRASH },
 				{ onError: () => toast.add({ title: "Could not move the email to Trash", variant: "error" }) },
 			);
-		const backTo = folder || Folders.INBOX;
+		const backTo = folder && folder !== STARRED_VIEW ? folder : Folders.INBOX;
 		toast.add({
 			title: "Moved to Trash",
 			actions: [
@@ -572,7 +590,7 @@ export default function EmailListRoute() {
 			if (selectedEmailId && ids.includes(selectedEmailId)) closePanel();
 			setSelected(new Set());
 			invalidateMail();
-			const backTo = folder || Folders.INBOX;
+			const backTo = folder && folder !== STARRED_VIEW ? folder : Folders.INBOX;
 			toast.add({
 				title: inTrash ? `Deleted ${n} forever` : `Moved ${n} to Trash`,
 				actions: inTrash
@@ -633,7 +651,7 @@ export default function EmailListRoute() {
 	async function bulkMove(folderId: string, only?: string[]) {
 		const ids = only ?? [...selected];
 		if (!mailboxId || ids.length === 0) return;
-		const backTo = folder || Folders.INBOX;
+		const backTo = folder && folder !== STARRED_VIEW ? folder : Folders.INBOX;
 		const target = folders.find((f) => f.id === folderId)?.name ?? folderId;
 		setBulkBusy(true);
 		try {
@@ -700,7 +718,20 @@ export default function EmailListRoute() {
 	// ── right-click menu ─────────────────────────────────────────────
 	const [menu, setMenu] = useState<{ x: number; y: number; email: Email | null } | null>(null);
 	const [moveMenu, setMoveMenu] = useState<{ x: number; y: number; ids: string[] } | null>(null);
-	const moveTargets = folders.filter((f) => f.id !== folder && f.id !== Folders.DRAFT && f.id !== Folders.SENT);
+	// Snooze menu: at a point (right-click, keyboard, hover button) for these rows.
+	const [snoozeAt, setSnoozeAt] = useState<{ top: number; left: number; ids: string[]; open: boolean } | null>(null);
+	const { snooze, unsnooze } = useSnoozeActions(mailboxId);
+	const inSnoozed = folder === Folders.SNOOZED;
+	const canSnooze = folder !== Folders.DRAFT && folder !== Folders.SENT && folder !== Folders.TRASH && folder !== Folders.SPAM && !inSnoozed;
+	const openSnooze = (ids: string[], el?: Element | null) => {
+		const r = el?.getBoundingClientRect();
+		setSnoozeAt({ top: r ? r.bottom : window.innerHeight / 3, left: r ? r.left : window.innerWidth / 2, ids, open: true });
+	};
+	const afterSnooze = (ids: string[]) => () => {
+		if (selectedEmailId && ids.includes(selectedEmailId)) closePanel();
+		setSelected(new Set());
+	};
+	const moveTargets = folders.filter((f) => f.id !== folder && f.id !== Folders.DRAFT && f.id !== Folders.SENT && f.id !== Folders.SNOOZED);
 
 	const openRowMenu = (e: React.MouseEvent, email: Email) => {
 		e.preventDefault();
@@ -761,6 +792,22 @@ export default function EmailListRoute() {
 			folder !== Folders.ARCHIVE && folder !== Folders.TRASH && (
 				<MenuEntry key="archive" icon={<ArchiveOutlinedIcon fontSize="small" />} label="Archive" onClick={run(() => bulkMove(Folders.ARCHIVE, ids))} />
 			),
+			canSnooze && (
+				<MenuEntry
+					key="snooze"
+					icon={<SnoozeIcon fontSize="small" />}
+					label="Snooze…"
+					hint="B"
+					onClick={() => {
+						const at = menu;
+						setMenu(null);
+						if (at) setSnoozeAt({ top: at.y, left: at.x, ids, open: true });
+					}}
+				/>
+			),
+			inSnoozed && (
+				<MenuEntry key="unsnooze" icon={<MoveToInboxOutlinedIcon fontSize="small" />} label="Unsnooze" onClick={run(() => unsnooze(ids))} />
+			),
 			(folder === Folders.ARCHIVE || folder === Folders.TRASH) && (
 				<MenuEntry key="inbox" icon={<MoveToInboxOutlinedIcon fontSize="small" />} label="Move to Inbox" onClick={run(() => bulkMove(Folders.INBOX, ids))} />
 			),
@@ -815,6 +862,16 @@ export default function EmailListRoute() {
 									{folder !== Folders.ARCHIVE && folder !== Folders.TRASH && (
 										<ActionButton title="Archive" disabled={bulkBusy} onClick={() => void bulkMove(Folders.ARCHIVE)}>
 											<ArchiveOutlinedIcon />
+										</ActionButton>
+									)}
+									{canSnooze && (
+										<ActionButton title="Snooze" disabled={bulkBusy} onClick={(e) => openSnooze([...selected], e.currentTarget)}>
+											<SnoozeIcon />
+										</ActionButton>
+									)}
+									{inSnoozed && (
+										<ActionButton title="Unsnooze" disabled={bulkBusy} onClick={() => void unsnooze([...selected]).then(afterSnooze([...selected]))}>
+											<MoveToInboxOutlinedIcon />
 										</ActionButton>
 									)}
 									{moveTargets.length > 0 && (
@@ -1056,9 +1113,18 @@ export default function EmailListRoute() {
 													<AttachFileIcon aria-label="Has attachments" sx={{ fontSize: 16, color: "text.secondary", transform: "rotate(45deg)" }} />
 												</Tooltip>
 											)}
-											<Typography variant="caption" sx={{ fontWeight: unread ? 700 : 400, color: unread ? "text.primary" : "text.secondary", whiteSpace: "nowrap", fontSize: 12 }}>
-												{formatListDate(email.date)}
-											</Typography>
+											{inSnoozed && email.snoozed_until ? (
+												<Tooltip title={`Snoozed until ${new Date(email.snoozed_until).toLocaleString()}`}>
+													<Typography variant="caption" sx={{ display: "inline-flex", alignItems: "center", gap: 0.25, fontWeight: 600, color: "#e8710a", whiteSpace: "nowrap", fontSize: 12 }}>
+														<SnoozeIcon sx={{ fontSize: 14 }} />
+														{formatSnoozeTime(new Date(email.snoozed_until))}
+													</Typography>
+												</Tooltip>
+											) : (
+												<Typography variant="caption" sx={{ fontWeight: unread ? 700 : 400, color: unread ? "text.primary" : "text.secondary", whiteSpace: "nowrap", fontSize: 12 }}>
+													{formatListDate(email.date)}
+												</Typography>
+											)}
 										</Box>
 										{showSnippets && snippet && (
 											<Typography variant="body2" color="text.secondary" noWrap sx={{ gridArea: "snip", display: { xs: "block", sm: "none" } }}>
@@ -1080,6 +1146,20 @@ export default function EmailListRoute() {
 
 									{/* Hover actions */}
 									<Box className="row-actions" sx={{ display: "none", alignItems: "center", flexShrink: 0 }}>
+										{folder !== Folders.ARCHIVE && folder !== Folders.TRASH && folder !== Folders.DRAFT && (
+											<Tooltip title="Archive">
+												<IconButton
+													size="small"
+													aria-label="Archive"
+													onClick={(e) => {
+														e.stopPropagation();
+														void bulkMove(Folders.ARCHIVE, [email.id]);
+													}}
+												>
+													<ArchiveOutlinedIcon sx={{ fontSize: 16 }} />
+												</IconButton>
+											</Tooltip>
+										)}
 										<Tooltip title={email.read ? "Mark unread" : "Mark read"}>
 											<IconButton
 												size="small"
@@ -1106,6 +1186,34 @@ export default function EmailListRoute() {
 												<DeleteOutlinedIcon sx={{ fontSize: 16 }} />
 											</IconButton>
 										</Tooltip>
+										{canSnooze && (
+											<Tooltip title="Snooze">
+												<IconButton
+													size="small"
+													aria-label="Snooze"
+													onClick={(e) => {
+														e.stopPropagation();
+														openSnooze([email.id], e.currentTarget);
+													}}
+												>
+													<SnoozeIcon sx={{ fontSize: 16 }} />
+												</IconButton>
+											</Tooltip>
+										)}
+										{inSnoozed && (
+											<Tooltip title="Unsnooze">
+												<IconButton
+													size="small"
+													aria-label="Unsnooze"
+													onClick={(e) => {
+														e.stopPropagation();
+														void unsnooze([email.id]);
+													}}
+												>
+													<MoveToInboxOutlinedIcon sx={{ fontSize: 16 }} />
+												</IconButton>
+											</Tooltip>
+										)}
 									</Box>
 								</Box>
 								</SwipeRow>
@@ -1170,6 +1278,15 @@ export default function EmailListRoute() {
 							]}
 				</PositionedMenu>
 			)}
+			<SnoozeMenu
+				position={snoozeAt?.open ? { top: snoozeAt.top, left: snoozeAt.left } : null}
+				// Closing keeps the ids: "Pick date & time" closes the menu before its dialog picks.
+				onClose={() => setSnoozeAt((s) => (s ? { ...s, open: false } : s))}
+				onPick={(until) => {
+					const ids = snoozeAt?.ids ?? [];
+					void snooze(ids, until, afterSnooze(ids));
+				}}
+			/>
 			{moveMenu && (
 				<PositionedMenu x={moveMenu.x} y={moveMenu.y} onClose={() => setMoveMenu(null)}>
 					{moveTargets.map((f) => (

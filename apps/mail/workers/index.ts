@@ -11,6 +11,7 @@ import { UNDO_DELAY_MS, type WebhookEvent } from "./durableObject/outbox";
 import { verifySvixSignature } from "./lib/svix";
 import type { AutoReplySettings } from "./durableObject/autoreply";
 import { isAgentModel } from "../shared/ai-models";
+import { Folders, STARRED_VIEW } from "../shared/folders";
 import {
 	validateSender,
 	SenderValidationError,
@@ -202,6 +203,13 @@ app.get("/api/v1/mailboxes/:mailboxId/emails", async (c: AppContext) => {
 	const sortDirection = c.req.query("sortDirection") as "ASC" | "DESC" | undefined;
 	const stub = c.var.mailboxStub;
 
+	// Starred is a view, not a folder: every starred message outside Spam and Trash.
+	if (folder === STARRED_VIEW) {
+		const opts = { query: "", is_starred: true, exclude_folders: [Folders.SPAM, Folders.TRASH] };
+		const emails = await (stub as any).searchEmails({ ...opts, page, limit });
+		const totalCount = await (stub as any).countSearchResults(opts);
+		return c.json({ emails, totalCount });
+	}
 	if (threaded && folder) {
 		const emails = await (stub as any).getThreadedEmails({ folder, page, limit });
 		const totalCount = await (stub as any).countThreadedEmails(folder);
@@ -318,6 +326,24 @@ app.post("/api/v1/mailboxes/:mailboxId/emails/:id/move", async (c: AppContext) =
 	const { folderId } = (await c.req.json()) as { folderId: string };
 	const success = await c.var.mailboxStub.moveEmail(c.req.param("id")!, folderId);
 	return success ? c.json({ status: "moved" }) : c.json({ error: "Folder not found" }, 400);
+});
+
+// -- Snooze ---------------------------------------------------------
+
+app.post("/api/v1/mailboxes/:mailboxId/emails/:id/snooze", async (c: AppContext) => {
+	const { until } = (await c.req.json().catch(() => ({}))) as { until?: string };
+	const t = until ? Date.parse(until) : Number.NaN;
+	if (Number.isNaN(t) || t < Date.now() - 60_000 || t > Date.now() + 400 * 86_400_000) {
+		return c.json({ error: "Pick a time in the next year" }, 400);
+	}
+	const at = new Date(t).toISOString();
+	const moved = await (c.var.mailboxStub as any).snooze(c.req.param("id")!, at);
+	return moved ? c.json({ status: "snoozed", until: at, moved }) : c.json({ error: "Email not found" }, 404);
+});
+
+app.post("/api/v1/mailboxes/:mailboxId/emails/:id/unsnooze", async (c: AppContext) => {
+	const moved = await (c.var.mailboxStub as any).unsnooze(c.req.param("id")!);
+	return c.json({ status: "unsnoozed", moved });
 });
 
 // -- Threads --------------------------------------------------------

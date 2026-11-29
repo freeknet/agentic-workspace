@@ -35,6 +35,8 @@ export const emails = sqliteTable("emails", {
 	body_text: text("body_text"),
 	/** R2 key of the original .eml (inbound only). */
 	raw_key: text("raw_key"),
+	/** In the Snoozed folder: when it returns to the inbox (ISO time). */
+	snoozed_until: text("snoozed_until"),
 });
 
 export const attachments = sqliteTable("attachments", {

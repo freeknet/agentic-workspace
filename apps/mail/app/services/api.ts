@@ -194,6 +194,10 @@ const api = {
 		del<void>(`/api/v1/mailboxes/${mailboxId}/emails/${id}`),
 	moveEmail: (mailboxId: string, id: string, folderId: string) =>
 		post<void>(`/api/v1/mailboxes/${mailboxId}/emails/${id}/move`, { folderId }),
+	snoozeEmail: (mailboxId: string, id: string, until: Date) =>
+		post<{ status: string; until: string; moved: number }>(`/api/v1/mailboxes/${mailboxId}/emails/${id}/snooze`, { until: until.toISOString() }),
+	unsnoozeEmail: (mailboxId: string, id: string) =>
+		post<{ status: string; moved: number }>(`/api/v1/mailboxes/${mailboxId}/emails/${id}/unsnooze`),
 	getThread: (mailboxId: string, threadId: string, opts?: { signal?: AbortSignal }) =>
 		get<Email[]>(`/api/v1/mailboxes/${mailboxId}/threads/${threadId}`, { signal: opts?.signal }),
 	markThreadRead: (mailboxId: string, threadId: string) =>

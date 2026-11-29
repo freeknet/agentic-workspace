@@ -29,6 +29,8 @@ import { useDrive } from "~/queries/drive";
 import { useFolders } from "~/queries/folders";
 import { useShellLayout } from "~/shell/layout";
 import { type Command, CommandPalette, type ShortcutGroup, ShortcutsDialog, useShortcuts } from "~/shell/Shortcuts";
+import StarBorderIcon from "@mui/icons-material/StarBorder";
+import SnoozeIcon from "@mui/icons-material/SnoozeOutlined";
 
 /** Every Mail shortcut, for the "?" dialog. The list shortcuts live in routes/email-list.tsx. */
 export const MAIL_SHORTCUT_GROUPS: ShortcutGroup[] = [
@@ -47,6 +49,8 @@ export const MAIL_SHORTCUT_GROUPS: ShortcutGroup[] = [
 		title: "Go to",
 		items: [
 			["g i", "Inbox"],
+			["g s", "Starred"],
+			["g b", "Snoozed"],
 			["g t", "Sent"],
 			["g d", "Drafts"],
 			["g a", "Archive"],
@@ -73,6 +77,7 @@ export const MAIL_SHORTCUT_GROUPS: ShortcutGroup[] = [
 			["f", "Forward"],
 			["e", "Archive"],
 			["#", "Delete (Trash)"],
+			["b", "Snooze"],
 			["s", "Star / unstar"],
 			["shift+i", "Mark as read"],
 			["shift+u", "Mark as unread"],
@@ -84,6 +89,8 @@ export const MAIL_SHORTCUT_GROUPS: ShortcutGroup[] = [
 
 const FOLDER_META: Record<string, { label: string; icon: React.ReactNode; keys?: string }> = {
 	inbox: { label: "Inbox", icon: <InboxOutlinedIcon fontSize="small" />, keys: "g i" },
+	starred: { label: "Starred", icon: <StarBorderIcon fontSize="small" />, keys: "g s" },
+	snoozed: { label: "Snoozed", icon: <SnoozeIcon fontSize="small" />, keys: "g b" },
 	sent: { label: "Sent", icon: <SendOutlinedIcon fontSize="small" />, keys: "g t" },
 	draft: { label: "Drafts", icon: <DraftsOutlinedIcon fontSize="small" />, keys: "g d" },
 	archive: { label: "Archive", icon: <ArchiveOutlinedIcon fontSize="small" />, keys: "g a" },
@@ -131,6 +138,8 @@ export default function MailShortcuts() {
 			"shift+r": refresh,
 			"[": toggleSidebar,
 			"g i": () => go("inbox"),
+			"g s": () => go("starred"),
+			"g b": () => go("snoozed"),
 			"g t": () => go("sent"),
 			"g d": () => go("draft"),
 			"g a": () => go("archive"),
@@ -149,11 +158,11 @@ export default function MailShortcuts() {
 			{ id: "refresh", group: "Actions", label: "Refresh", icon: <RefreshIcon fontSize="small" />, keys: "shift+r", keywords: "reload sync", run: refresh },
 		];
 		const systemIds = SYSTEM_FOLDER_IDS as readonly string[];
-		for (const id of [...systemIds, "spam"]) {
+		for (const id of ["inbox", "starred", "snoozed", ...systemIds.filter((x) => x !== "inbox"), "spam"]) {
 			const meta = FOLDER_META[id];
 			if (meta) list.push({ id: `go-${id}`, group: "Go to", label: meta.label, icon: meta.icon, keys: meta.keys, keywords: "folder open", run: () => go(id) });
 		}
-		for (const f of folders.filter((f) => !systemIds.includes(f.id) && f.id !== "spam")) {
+		for (const f of folders.filter((f) => !systemIds.includes(f.id) && f.id !== "spam" && f.id !== "snoozed")) {
 			list.push({ id: `go-${f.id}`, group: "Go to", label: f.name, icon: <FolderOutlinedIcon fontSize="small" />, keywords: "folder label", run: () => go(f.id) });
 		}
 		list.push({ id: "settings", group: "Go to", label: "Settings", icon: <SettingsOutlinedIcon fontSize="small" />, keys: "g ,", keywords: "preferences options", run: () => base && navigate(`${base}/settings`) });

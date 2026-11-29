@@ -30,6 +30,13 @@ import MenuItem from "@mui/material/MenuItem";
 import Tooltip from "@mui/material/Tooltip";
 import { useState } from "react";
 import type { Folder, Email } from "~/types";
+import SnoozeIcon from "@mui/icons-material/SnoozeOutlined";
+import MoveToInboxOutlinedIcon from "@mui/icons-material/MoveToInboxOutlined";
+import ReportGmailerrorredOutlinedIcon from "@mui/icons-material/ReportGmailerrorredOutlined";
+import MoreVertIcon from "@mui/icons-material/MoreVert";
+import PrintOutlinedIcon from "@mui/icons-material/PrintOutlined";
+import ListItemIcon from "@mui/material/ListItemIcon";
+import { SnoozeMenu } from "~/components/SnoozeMenu";
 
 interface EmailPanelToolbarProps {
 	email: Email;
@@ -49,6 +56,11 @@ interface EmailPanelToolbarProps {
 	onMove: (folderId: string) => void;
 	onViewSource: () => void;
 	onDelete: () => void;
+	/** Snooze the conversation (not offered for drafts, sent, spam or trash). */
+	onSnooze?: (until: Date) => void;
+	/** In Snoozed: back to the inbox now. */
+	onUnsnooze?: () => void;
+	onPrint: () => void;
 }
 
 export default function EmailPanelToolbar({
@@ -67,7 +79,14 @@ export default function EmailPanelToolbar({
 	onMove,
 	onViewSource,
 	onDelete,
+	onSnooze,
+	onUnsnooze,
+	onPrint,
 }: EmailPanelToolbarProps) {
+	const [snoozeAnchor, setSnoozeAnchor] = useState<HTMLElement | null>(null);
+	const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
+	const inSpam = email.folder_id === "spam";
+	const canSpam = !isDraftFolder && email.folder_id !== "sent" && email.folder_id !== "trash";
 	// Tooltips name the keyboard shortcut too ("?" lists them all).
 	const hint = (title: string, key?: string) => (key ? `${title} (${key})` : title);
 	// On phones the toolbar keeps back, archive, delete, unread and move, as in
@@ -151,10 +170,66 @@ export default function EmailPanelToolbar({
 
 			<MoveToFolderMenu folders={moveToFolders} onMove={onMove} />
 			{email.folder_id !== "archive" && !isDraftFolder && iconButton("Archive", <ArchiveOutlinedIcon />, () => onMove("archive"), "e")}
+			{onSnooze && (
+				<Tooltip title={hint("Snooze", "b")}>
+					<IconButton size="small" aria-label="Snooze" aria-haspopup="menu" onClick={(e) => setSnoozeAnchor(e.currentTarget)}>
+						<SnoozeIcon />
+					</IconButton>
+				</Tooltip>
+			)}
+			{onUnsnooze && iconButton("Unsnooze", <MoveToInboxOutlinedIcon />, onUnsnooze)}
+			{canSpam && !inSpam && iconButton("Report spam", <ReportGmailerrorredOutlinedIcon />, () => onMove("spam"), "!", true)}
+			{inSpam && (
+				<Button size="small" variant="outlined" startIcon={<MoveToInboxOutlinedIcon />} onClick={() => onMove("inbox")} sx={{ ml: 0.5, flexShrink: 0 }}>
+					Not spam
+				</Button>
+			)}
+			<SnoozeMenu anchor={snoozeAnchor} onClose={() => setSnoozeAnchor(null)} onPick={(until) => onSnooze?.(until)} />
 
 			<Box sx={{ [WIDE]: { ml: "auto" }, display: "flex", alignItems: "center", gap: 0.25 }}>
-				{iconButton("View source", <CodeIcon />, onViewSource, undefined, true)}
 				{iconButton("Delete", <DeleteOutlinedIcon />, onDelete, "#")}
+				<Tooltip title="More">
+					<IconButton size="small" aria-label="More" aria-haspopup="menu" onClick={(e) => setMoreAnchor(e.currentTarget)}>
+						<MoreVertIcon />
+					</IconButton>
+				</Tooltip>
+				<Menu anchorEl={moreAnchor} open={!!moreAnchor} onClose={() => setMoreAnchor(null)}>
+					<MenuItem
+						onClick={() => {
+							setMoreAnchor(null);
+							onPrint();
+						}}
+					>
+						<ListItemIcon>
+							<PrintOutlinedIcon fontSize="small" />
+						</ListItemIcon>
+						<ListItemText primary="Print all" />
+					</MenuItem>
+					{canSpam && !inSpam && (
+						<MenuItem
+							onClick={() => {
+								setMoreAnchor(null);
+								onMove("spam");
+							}}
+						>
+							<ListItemIcon>
+								<ReportGmailerrorredOutlinedIcon fontSize="small" />
+							</ListItemIcon>
+							<ListItemText primary="Report spam" />
+						</MenuItem>
+					)}
+					<MenuItem
+						onClick={() => {
+							setMoreAnchor(null);
+							onViewSource();
+						}}
+					>
+						<ListItemIcon>
+							<CodeIcon fontSize="small" />
+						</ListItemIcon>
+						<ListItemText primary="Show original" />
+					</MenuItem>
+				</Menu>
 				<Tooltip title="Close (u)">
 					<IconButton
 						size="small"

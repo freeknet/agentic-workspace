@@ -29,6 +29,8 @@ import { confirmDialog } from "~/lib/confirm";
 import { useToast } from "~/lib/toast";
 import { usePrefs } from "~/lib/prefs";
 import type { Email, Folder, Mailbox } from "~/types";
+import { useSnoozeActions } from "~/components/SnoozeMenu";
+import { printConversation } from "~/lib/print";
 
 function EmailPanelSkeleton() {
 	return (
@@ -67,6 +69,7 @@ export default function EmailPanel({ emailId }: { emailId: string }) {
 		data?: Mailbox;
 	};
 	const { closePanel, startCompose } = useUIStore();
+	const { snooze, unsnooze } = useSnoozeActions(mailboxId);
 	const toast = useToast();
 	const queryClient = useQueryClient();
 	const refreshMail = () => {
@@ -132,12 +135,13 @@ export default function EmailPanel({ emailId }: { emailId: string }) {
 		if (!mailboxId) return;
 		const from = email.folder_id;
 		const target = folders.find((f) => f.id === folderId)?.name ?? "folder";
+		const verb = folderId === Folders.SPAM ? "Reported as spam" : from === Folders.SPAM && folderId === Folders.INBOX ? "Not spam: moved to Inbox" : `Moved to ${target}`;
 		moveEmailMut.mutate(
 			{ mailboxId, id: email.id, folderId },
 			{ onError: () => toast.add({ title: "Could not move the email", variant: "error" }) },
 		);
 		toast.add({
-			title: `Moved to ${target}`,
+			title: verb,
 			actions: [
 				{
 					children: "Undo",
@@ -320,6 +324,13 @@ export default function EmailPanel({ emailId }: { emailId: string }) {
 				onMove={handleMove}
 				onViewSource={() => setSourceViewEmail(email)}
 				onDelete={() => void handleDelete()}
+				onSnooze={
+					[Folders.DRAFT, Folders.SENT, Folders.SPAM, Folders.TRASH, Folders.SNOOZED].includes((email.folder_id ?? "") as never)
+						? undefined
+						: (until) => void snooze([email.id], until, closePanel)
+				}
+				onUnsnooze={email.folder_id === Folders.SNOOZED ? () => void unsnooze([email.id]).then(closePanel) : undefined}
+				onPrint={() => printConversation(email.subject, allMessages.filter((m) => m.folder_id !== Folders.DRAFT), mailboxId)}
 			/>
 
 			<EmailPanelHeader

@@ -35,6 +35,7 @@ import { formatDetailDate, splitEmailList, stripHtml } from "~/lib/utils";
 import type { Email } from "~/types";
 import { avatarColor, messageDate, relativeTime, senderName, shortAddress } from "./people";
 import { SenderCard } from "./SenderCard";
+import { UnsubscribeLink } from "./UnsubscribeLink";
 
 interface ThreadMessageProps {
 	email: Email;
@@ -232,6 +233,7 @@ export default function ThreadMessage({
 								&lt;{email.sender}&gt;
 							</Typography>
 						)}
+						{!isDraft && !isSelf && <UnsubscribeLink rawHeaders={email.raw_headers} sender={name} />}
 						{isDraft && <Chip label="Not sent" size="small" color="warning" variant="outlined" sx={{ height: 20, fontSize: 11 }} />}
 					</Box>
 					<RecipientsLine email={email} mailboxEmail={mailboxEmail} />

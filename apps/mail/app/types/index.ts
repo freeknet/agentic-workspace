@@ -53,6 +53,8 @@ export interface Email {
 	has_draft?: boolean;
 	/** List rows: the conversation has a (non-inline) attachment. */
 	has_attachments?: boolean;
+	/** In Snoozed: when it comes back to the inbox (ISO time). */
+	snoozed_until?: string | null;
 }
 
 export interface Attachment {

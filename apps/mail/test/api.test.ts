@@ -26,7 +26,7 @@ describe("REST API", () => {
 	it("lists the default folders", async () => {
 		const res = await api(`${base}/folders`);
 		const ids = ((await res.json()) as Array<{ id: string }>).map((f) => f.id).sort();
-		expect(ids).toEqual(["archive", "draft", "inbox", "sent", "spam", "trash"]);
+		expect(ids).toEqual(["archive", "draft", "inbox", "sent", "snoozed", "spam", "trash"]);
 	});
 
 	it("replaces a draft when saved again with draft_id", async () => {

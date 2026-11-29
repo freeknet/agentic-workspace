@@ -291,4 +291,13 @@ export const mailboxMigrations: Migration[] = [
             );
         `),
 	},
+	{
+		// Snooze: a system folder, and when each snoozed message comes back.
+		name: "15_snooze",
+		sql: txn(`
+            ALTER TABLE emails ADD COLUMN snoozed_until TEXT;
+            CREATE INDEX IF NOT EXISTS idx_emails_snoozed ON emails (folder_id, snoozed_until);
+            INSERT OR IGNORE INTO folders (id, name, is_deletable) VALUES ('snoozed', 'Snoozed', 0);
+        `),
+	},
 ];

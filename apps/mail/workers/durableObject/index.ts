@@ -86,6 +86,8 @@ interface SearchFilterOptions {
 	is_read?: boolean;
 	is_starred?: boolean;
 	has_attachment?: boolean;
+	/** Leave these folders out (the Starred view skips Spam and Trash). */
+	exclude_folders?: string[];
 }
 
 interface GetEmailsOptions {
@@ -391,7 +393,7 @@ export class MailboxDO extends DurableObject<Env> {
 			SELECT
 				lif.id, lif.subject, lif.sender, lif.recipient, lif.date,
 				lif.read, lif.starred, lif.thread_id, lif.folder_id,
-				lif.in_reply_to, lif.email_references, lif.delivery_status,
+				lif.in_reply_to, lif.email_references, lif.delivery_status, lif.snoozed_until,
 				SUBSTR(COALESCE(lif.body_text, lif.body), 1, 300) as snippet,
 				cs.thread_count, cs.thread_unread_count, cs.participants,
 				CASE WHEN lmc.folder_id != (SELECT id FROM folders WHERE name = 'sent' LIMIT 1)
@@ -685,11 +687,96 @@ export class MailboxDO extends DurableObject<Env> {
 
 		this.db
 			.update(schema.emails)
-			.set({ folder_id: folderId })
+			.set({ folder_id: folderId, snoozed_until: null })
 			.where(eq(schema.emails.id, id))
 			.run();
 
 		return true;
+	}
+
+	// ── Snooze ─────────────────────────────────────────────────────
+
+	/** The messages of this email's conversation that sit in `folderId` (default: the email's own folder). */
+	#conversationInFolder(id: string, folderId?: string): string[] {
+		const email = this.db
+			.select({ thread_id: schema.emails.thread_id, folder_id: schema.emails.folder_id })
+			.from(schema.emails)
+			.where(eq(schema.emails.id, id))
+			.get();
+		if (!email) return [];
+		const folder = folderId ?? email.folder_id;
+		if (!email.thread_id) return email.folder_id === folder ? [id] : [];
+		return [
+			...this.ctx.storage.sql.exec(
+				`SELECT id FROM emails WHERE folder_id = ?1 AND (thread_id = ?2 OR id = ?3)`,
+				folder,
+				email.thread_id,
+				id,
+			),
+		].map((r: any) => r.id as string);
+	}
+
+	/**
+	 * Snooze a conversation until `until` (ISO time): its messages in the
+	 * email's folder move to Snoozed and come back to the inbox, unread, then.
+	 */
+	async snooze(id: string, until: string): Promise<number> {
+		const ids = this.#conversationInFolder(id);
+		for (const msg of ids) {
+			this.db.update(schema.emails).set({ folder_id: Folders.SNOOZED, snoozed_until: until }).where(eq(schema.emails.id, msg)).run();
+		}
+		if (ids.length) await this.armAlarm();
+		return ids.length;
+	}
+
+	/** Bring a snoozed conversation back to the inbox now. */
+	async unsnooze(id: string): Promise<number> {
+		const ids = this.#conversationInFolder(id, Folders.SNOOZED);
+		for (const msg of ids) {
+			this.db.update(schema.emails).set({ folder_id: Folders.INBOX, snoozed_until: null }).where(eq(schema.emails.id, msg)).run();
+		}
+		await this.armAlarm();
+		return ids.length;
+	}
+
+	/** Return everything whose snooze is over; the newest message of each conversation becomes unread. */
+	#wakeSnoozed(now: number) {
+		const due = [
+			...this.ctx.storage.sql.exec(
+				`SELECT id, COALESCE(thread_id, id) AS conv, date FROM emails WHERE folder_id = ?1 AND snoozed_until <= ?2`,
+				Folders.SNOOZED,
+				new Date(now).toISOString(),
+			),
+		] as { id: string; conv: string; date: string }[];
+		if (!due.length) return;
+		const newest = new Map<string, { id: string; date: string }>();
+		for (const r of due) {
+			const cur = newest.get(r.conv);
+			if (!cur || (r.date ?? "") > (cur.date ?? "")) newest.set(r.conv, r);
+		}
+		for (const r of due) {
+			const unread = newest.get(r.conv)?.id === r.id;
+			this.db
+				.update(schema.emails)
+				.set({ folder_id: Folders.INBOX, snoozed_until: null, ...(unread ? { read: 0 } : {}) })
+				.where(eq(schema.emails.id, r.id))
+				.run();
+		}
+	}
+
+	#nextSnoozeAt(): number | null {
+		const row = [
+			...this.ctx.storage.sql.exec(`SELECT MIN(snoozed_until) AS next FROM emails WHERE folder_id = ?1`, Folders.SNOOZED),
+		][0] as { next: string | null } | undefined;
+		if (!row?.next) return null;
+		const t = Date.parse(row.next);
+		return Number.isNaN(t) ? null : t;
+	}
+
+	/** The earliest thing the alarm has to do: a queued send or a snooze ending. */
+	#nextWake(): number | null {
+		const times = [this.outbox.nextWakeAt(), this.#nextSnoozeAt()].filter((t): t is number => t !== null);
+		return times.length ? Math.min(...times) : null;
 	}
 
 	// ── Search (raw SQL — dynamic condition builder) ───────────────
@@ -702,7 +789,7 @@ export class MailboxDO extends DurableObject<Env> {
 		options: SearchFilterOptions,
 		tableAlias = "",
 	): { conditions: string[]; params: (string | number)[] } {
-		const { query, folder, from, to, subject, date_start, date_end, is_read, is_starred, has_attachment } = options;
+		const { query, folder, from, to, subject, date_start, date_end, is_read, is_starred, has_attachment, exclude_folders } = options;
 		const prefix = tableAlias ? `${tableAlias}.` : "";
 		const conditions: string[] = [];
 		const params: (string | number)[] = [];
@@ -734,6 +821,7 @@ export class MailboxDO extends DurableObject<Env> {
 		if (is_read !== undefined) { const p = addParam(is_read ? 1 : 0); conditions.push(`${prefix}read = ${p}`); }
 		if (is_starred !== undefined) { const p = addParam(is_starred ? 1 : 0); conditions.push(`${prefix}starred = ${p}`); }
 		if (has_attachment) { conditions.push(`${prefix}id IN (SELECT DISTINCT email_id FROM attachments)`); }
+		for (const f of exclude_folders ?? []) { const p = addParam(f); conditions.push(`${prefix}folder_id != ${p}`); }
 
 		return { conditions, params };
 	}
@@ -1165,7 +1253,7 @@ export class MailboxDO extends DurableObject<Env> {
 	}
 
 	private async armAlarm() {
-		const next = this.outbox.nextWakeAt();
+		const next = this.#nextWake();
 		if (next === null) {
 			await this.ctx.storage.deleteAlarm();
 			return;
@@ -1181,7 +1269,8 @@ export class MailboxDO extends DurableObject<Env> {
 		await this.outbox.processDue(now, (id, status) => {
 			this.db.update(schema.emails).set({ delivery_status: status }).where(eq(schema.emails.id, id)).run();
 		});
-		const next = this.outbox.nextWakeAt();
+		this.#wakeSnoozed(now);
+		const next = this.#nextWake();
 		if (next !== null) await this.ctx.storage.setAlarm(Math.max(next, Date.now() + 1000));
 	}
 
