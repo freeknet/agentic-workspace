@@ -36,6 +36,7 @@ import { isHtmlBody } from "~/lib/plainText";
 import { haptic, useSwipeNav } from "~/shell/device";
 import { neighbours, useListNav } from "~/lib/listNav";
 import { LabelMenu, useLabelActions, useLabels } from "~/components/Labels";
+import { SmartReplies, SummaryCard } from "~/components/email-panel/AiAssist";
 
 function EmailPanelSkeleton() {
 	return (
@@ -89,6 +90,7 @@ export default function EmailPanel({ emailId }: { emailId: string }) {
 	const [previewImage, setPreviewImage] = useState<{ url: string; filename: string } | null>(null);
 	const isDraftFolder = folder === Folders.DRAFT;
 	const confirmBeforeDelete = usePrefs((p) => p.confirmBeforeDelete);
+	const smartReply = usePrefs((p) => p.smartReply);
 	const { data: labels = [] } = useLabels(mailboxId);
 	const labelById = useMemo(() => new Map(labels.map((l) => [l.id, l])), [labels]);
 	const labelActions = useLabelActions(mailboxId);
@@ -319,6 +321,12 @@ export default function EmailPanel({ emailId }: { emailId: string }) {
 
 	// The reply bar under the conversation answers its latest received message.
 	const replyTarget = isDraftFolder || allMessages.every((m) => draftMessageIds.has(m.id)) ? null : lastReceivedMessage;
+	// AI help: summaries for long conversations; Smart Reply when the last word is someone else's.
+	const sentMessages = allMessages.filter((m) => !draftMessageIds.has(m.id));
+	const aiStateKey = `${email?.thread_id || email?.id}:${sentMessages.at(-1)?.id ?? ""}:${sentMessages.length}`;
+	const worthSummary = sentMessages.length >= 3 || (sentMessages.length >= 1 && (sentMessages.at(-1)?.body?.length ?? 0) > 3000);
+	const lastIsMine = !!currentMailbox?.email && sentMessages.at(-1)?.sender?.toLowerCase() === currentMailbox.email.toLowerCase();
+	const canSmartReply = !lastIsMine && !["sent", "draft", "spam", "trash"].includes(folder ?? "");
 	const replyAllUseful =
 		!!replyTarget &&
 		splitEmailList(replyTarget.recipient).length + splitEmailList(replyTarget.cc).length + (replyTarget.sender === currentMailbox?.email ? 0 : 1) > 2;
@@ -450,6 +458,12 @@ export default function EmailPanel({ emailId }: { emailId: string }) {
 					"@keyframes mailFromLeft": { from: { transform: "translateX(-40%)", opacity: 0 }, to: { transform: "none", opacity: 1 } },
 				}}
 			>
+				{/* Scrolls with the messages, so on a phone it doesn't hold the screen. */}
+				{mailboxId && worthSummary && (
+					<Box sx={{ px: { xs: 2, md: 3.5 } }}>
+						<SummaryCard key={aiStateKey} mailboxId={mailboxId} emailId={email.id} stateKey={aiStateKey} />
+					</Box>
+				)}
 				{visibleMessages.map((item) =>
 					item.kind === "fold" ? (
 						<OlderMessagesFold key="fold" count={item.count} onClick={() => setShowAllMessages(true)} />
@@ -481,6 +495,14 @@ export default function EmailPanel({ emailId }: { emailId: string }) {
 
 				{replyTarget && (
 					<Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5, px: { xs: 2, md: 3 }, pt: 2.5, "@container thread (min-width: 560px)": { pl: 10 }, borderTop: 1, borderColor: "divider" }}>
+						{mailboxId && smartReply && canSmartReply && (
+							<SmartReplies
+								mailboxId={mailboxId}
+								emailId={replyTarget.id}
+								stateKey={aiStateKey}
+								onPick={(text) => startCompose({ mode: "reply", originalEmail: replyTarget, prefill: { text } })}
+							/>
+						)}
 						<Button variant="outlined" startIcon={<ReplyOutlinedIcon />} onClick={() => startCompose({ mode: "reply", originalEmail: replyTarget })} sx={replyButtonSx}>
 							Reply
 						</Button>

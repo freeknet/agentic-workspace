@@ -25,6 +25,8 @@ import { notifyNewMail, registerPushRoutes } from "./routes/push";
 import type { Env } from "./types";
 import { requireMailbox, type MailboxContext } from "./lib/mailbox";
 import { sameOriginOnly } from "./lib/same-origin";
+import { mailboxAi } from "./lib/ai-meter";
+import { smartReplies, summarize } from "./lib/assist";
 
 type AppContext = Context<MailboxContext>;
 
@@ -349,6 +351,39 @@ app.get("/api/v1/mailboxes/:mailboxId/emails/:id", async (c: AppContext) => {
 		headers: { "Content-Type": "application/json" },
 	});
 });
+
+// -- AI help: summary and smart replies ------------------------------
+
+async function assist(c: AppContext, kind: "summary" | "replies") {
+	const mailboxId = c.req.param("mailboxId")!;
+	const stub = c.var.mailboxStub;
+	const email = (await stub.getEmail(c.req.param("id")!)) as { id: string; thread_id?: string | null } | null;
+	if (!email) return c.json({ error: "Email not found" }, 404);
+	const thread = ((await (stub as any).getThreadEmails(email.thread_id || email.id)) as Array<{ id: string; folder_id?: string; sender: string; date: string; subject?: string; body?: string; body_text?: string }>)
+		.filter((m) => m.folder_id !== "draft")
+		.sort((a, b) => a.date.localeCompare(b.date));
+	const messages = thread.length ? thread : [email as never];
+	const last = messages[messages.length - 1];
+	const key = `${kind}:${email.thread_id || email.id}:${last.id}:${messages.length}`;
+	const cached = await stub.getAiCache(key);
+	if (cached) return c.json({ [kind === "summary" ? "summary" : "replies"]: JSON.parse(cached), cached: true });
+
+	const usage = await stub.getAiUsage();
+	if (usage.neurons >= usage.limit) return c.json({ error: "Today's free AI allowance is used up; it resets at midnight UTC" }, 429);
+	try {
+		const ai = mailboxAi(c.env, mailboxId);
+		const result = kind === "summary" ? await summarize(ai, messages, mailboxId) : await smartReplies(ai, messages, mailboxId);
+		// Cache only a usable answer, so a poor one is asked again next time.
+		if (result.length >= (kind === "summary" ? 1 : 2)) await stub.setAiCache(key, JSON.stringify(result));
+		return c.json({ [kind === "summary" ? "summary" : "replies"]: result, cached: false });
+	} catch (e) {
+		console.error(`AI ${kind} failed:`, (e as Error).message);
+		return c.json({ error: "The AI couldn't answer just now; try again in a moment" }, 502);
+	}
+}
+
+app.post("/api/v1/mailboxes/:mailboxId/emails/:id/summary", (c: AppContext) => assist(c, "summary"));
+app.post("/api/v1/mailboxes/:mailboxId/emails/:id/smart-replies", (c: AppContext) => assist(c, "replies"));
 
 // -- Labels ---------------------------------------------------------
 

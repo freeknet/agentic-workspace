@@ -355,4 +355,15 @@ export const mailboxMigrations: Migration[] = [
             );
         `),
 	},
+	{
+		// AI summaries and smart replies, cached per conversation state.
+		name: "19_ai_cache",
+		sql: txn(`
+            CREATE TABLE IF NOT EXISTS ai_cache (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+        `),
+	},
 ];

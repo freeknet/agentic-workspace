@@ -151,12 +151,16 @@ function buildInitialComposeFields(
 		};
 	}
 
+	// A Smart Reply (or other prefilled text) starts the reply.
+	const replyText = composeOptions.prefill?.text;
+	const replyLead = replyText ? `<p>${escapeHtml(replyText).split("\n").join("<br>")}</p><p><br></p>` : "<p><br></p>";
+
 	if (mode === "reply") {
 		return {
 			...EMPTY_FIELDS,
 			to: original.sender,
 			subject: getPrefixedSubject(original.subject, "Re"),
-			body: `<p><br></p>${sigBlock ? `${sigBlock}<br>` : ""}${buildQuotedReplyBlock(original.date, original.sender, original.body || "")}`,
+			body: `${replyLead}${sigBlock ? `${sigBlock}<br>` : ""}${buildQuotedReplyBlock(original.date, original.sender, original.body || "")}`,
 		};
 	}
 
@@ -166,7 +170,7 @@ function buildInitialComposeFields(
 			...EMPTY_FIELDS,
 			...recipients,
 			subject: getPrefixedSubject(original.subject, "Re"),
-			body: `<p><br></p>${sigBlock ? `${sigBlock}<br>` : ""}${buildQuotedReplyBlock(original.date, original.sender, original.body || "")}`,
+			body: `${replyLead}${sigBlock ? `${sigBlock}<br>` : ""}${buildQuotedReplyBlock(original.date, original.sender, original.body || "")}`,
 		};
 	}
 

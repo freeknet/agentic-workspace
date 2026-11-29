@@ -282,6 +282,10 @@ const api = {
 	deleteFolder: (mailboxId: string, id: string) =>
 		del<void>(`/api/v1/mailboxes/${mailboxId}/folders/${id}`),
 
+	// AI help
+	summarize: (mailboxId: string, emailId: string) => post<{ summary: string[] }>(`/api/v1/mailboxes/${mailboxId}/emails/${emailId}/summary`),
+	smartReplies: (mailboxId: string, emailId: string) => post<{ replies: string[] }>(`/api/v1/mailboxes/${mailboxId}/emails/${emailId}/smart-replies`),
+
 	// Labels
 	listLabels: (mailboxId: string) => get<Label[]>(`/api/v1/mailboxes/${mailboxId}/labels`),
 	createLabel: (mailboxId: string, label: { name: string; color: string | null }) => post<Label>(`/api/v1/mailboxes/${mailboxId}/labels`, label),

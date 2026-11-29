@@ -521,6 +521,11 @@ export default function SettingsRoute() {
 							onChange={(v) => prefs.set("sendAndArchive", v)}
 							label="Send & archive: replying to a message in the inbox also archives the conversation"
 						/>
+						<Toggle
+							checked={prefs.smartReply}
+							onChange={(v) => prefs.set("smartReply", v)}
+							label="Smart Reply: suggest short replies under a conversation (uses the AI allowance)"
+						/>
 						<Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
 							<Toggle
 								checked={prefs.keyboardShortcuts}

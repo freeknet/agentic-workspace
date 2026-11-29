@@ -1547,6 +1547,19 @@ export class MailboxDO extends DurableObject<Env> {
 		return "ok";
 	}
 
+	// ── AI cache (summaries, smart replies) ────────────────────────
+
+	async getAiCache(key: string): Promise<string | null> {
+		const row = ([...this.ctx.storage.sql.exec("SELECT value FROM ai_cache WHERE key = ?1", key)] as Array<{ value: string }>)[0];
+		return row?.value ?? null;
+	}
+
+	async setAiCache(key: string, value: string) {
+		this.ctx.storage.sql.exec("INSERT OR REPLACE INTO ai_cache (key, value, created_at) VALUES (?1, ?2, ?3)", key, value, Date.now());
+		// Keep the newest 1,000.
+		this.ctx.storage.sql.exec("DELETE FROM ai_cache WHERE key NOT IN (SELECT key FROM ai_cache ORDER BY created_at DESC LIMIT 1000)");
+	}
+
 	async deleteContactGroup(id: string): Promise<boolean> {
 		const had = [...this.ctx.storage.sql.exec("SELECT 1 FROM contact_groups WHERE id = ?1", id)].length > 0;
 		this.ctx.storage.sql.exec("DELETE FROM contact_group_members WHERE group_id = ?1", id);

@@ -50,6 +50,8 @@ interface Prefs {
 	keyboardShortcuts: boolean;
 	/** Replying from the inbox also archives the conversation (Gmail's "Send & archive"). */
 	sendAndArchive: boolean;
+	/** Suggested one-tap replies under a conversation (AI). */
+	smartReply: boolean;
 	/** Phone swipe actions, as in Gmail's app. */
 	swipeRight: SwipeChoice;
 	swipeLeft: SwipeChoice;
@@ -82,6 +84,7 @@ export const DEFAULT_PREFS = {
 	refreshSeconds: 30 as const,
 	keyboardShortcuts: true,
 	sendAndArchive: false,
+	smartReply: true,
 	swipeRight: "archive" as SwipeChoice,
 	swipeLeft: "archive" as SwipeChoice,
 };
