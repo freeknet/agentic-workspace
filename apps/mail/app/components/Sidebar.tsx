@@ -212,7 +212,7 @@ export default function Sidebar() {
 				<Typography variant="caption" sx={{ color: "text.secondary", display: "block" }} noWrap>
 					{currentMailbox?.email || mailboxId}
 				</Typography>
-				<Link component={RouterLink} to="/" underline="hover" variant="caption" onClick={closeSidebar} sx={{ display: "inline-flex", alignItems: "center", gap: 0.5, mt: 0.5 }}>
+				<Link component={RouterLink} to="/?pick" underline="hover" variant="caption" onClick={closeSidebar} sx={{ display: "inline-flex", alignItems: "center", gap: 0.5, mt: 0.5 }}>
 					<SwapHorizIcon sx={{ fontSize: 14 }} /> Switch mailbox
 				</Link>
 			</SidebarFooter>

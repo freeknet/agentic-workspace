@@ -8,6 +8,7 @@ import { jwtVerify, createRemoteJWKSet, type JWTPayload } from "jose";
 import { createContext, createRequestHandler, RouterContextProvider } from "react-router";
 import { app as apiApp, receiveEmail } from "./index";
 import { serveMcp } from "./mcp";
+import { listMailboxes } from "./lib/email-helpers";
 import { identify, isAllowed } from "./lib/access";
 import { sameOriginOnly } from "./lib/same-origin";
 import type { Env } from "./types";
@@ -122,6 +123,14 @@ app.all("/agents/*", async (c) => {
 	const response = await routeAgentRequest(c.req.raw, c.env);
 	if (response) return response;
 	return c.text("Agent not found", 404);
+});
+
+// Signing in lands in your mailbox, not a list of mailboxes (?pick shows the list).
+app.get("/", async (c, next) => {
+	if (c.req.query("pick") !== undefined) return next();
+	const [first] = await listMailboxes(c.env.BUCKET);
+	if (!first) return next(); // None yet: the page creates the configured ones.
+	return c.redirect(`/mailbox/${encodeURIComponent(first.id)}/emails/inbox`, 302);
 });
 
 // React Router catch-all: serves the SPA for all non-API routes

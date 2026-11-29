@@ -128,7 +128,7 @@ export default function Header() {
 						fullWidth
 						color="inherit"
 						startIcon={<SwapHorizIcon />}
-						onClick={() => navigate("/")}
+						onClick={() => navigate("/?pick")}
 						sx={{ justifyContent: "flex-start", px: 2.5, py: 1.5, borderRadius: 0 }}
 					>
 						Switch mailbox
