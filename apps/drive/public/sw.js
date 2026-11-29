@@ -1,8 +1,11 @@
 // Shared service worker: keep identical in agentic-inbox and agentic-drive (public/sw.js).
 //
 // What it does:
-// - Pages: network first (Cloudflare Access redirects pass straight through),
-//   with an offline page when there is no connection.
+// - Pages: network first (Cloudflare Access redirects pass straight through).
+//   Each page you open is remembered, so it opens again offline; a page never
+//   opened shows the offline page. Cleared on sign-out (CLEAR_PAGES message).
+// - PRECACHE message: the page sends every route's built files so screens
+//   not opened yet still work offline.
 // - Built assets (/assets/*, content-hashed) and icons: cache first.
 // - Google Fonts (stylesheet and font files): cache first, so text keeps
 //   its typeface offline.
@@ -18,6 +21,8 @@ const VERSION = 1;
 const ASSET_CACHE = `assets-v${VERSION}`;
 const SHARE_CACHE = "share-target";
 const FONT_CACHE = "fonts-v1";
+const PAGE_CACHE = "pages-v1";
+const MAX_PAGES = 40;
 const FONT_HOSTS = new Set(["fonts.googleapis.com", "fonts.gstatic.com"]);
 const MAX_ASSETS = 300;
 
@@ -39,12 +44,29 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("message", (event) => {
 	if (event.data?.type === "SKIP_WAITING") self.skipWaiting();
+	if (event.data?.type === "CLEAR_PAGES") event.waitUntil(caches.delete(PAGE_CACHE));
+	if (event.data?.type === "PRECACHE" && Array.isArray(event.data.urls)) {
+		event.waitUntil(
+			(async () => {
+				const cache = await caches.open(ASSET_CACHE);
+				for (const u of event.data.urls.slice(0, 200)) {
+					if (typeof u !== "string" || !u.startsWith("/assets/") || (await cache.match(u))) continue;
+					try {
+						const res = await fetch(u, { credentials: "same-origin" });
+						if (res.ok && res.type === "basic") await cache.put(u, res);
+					} catch {
+						return; // Offline or signed out: next visit tries again.
+					}
+				}
+			})(),
+		);
+	}
 });
 
 self.addEventListener("activate", (event) => {
 	event.waitUntil(
 		(async () => {
-			const keep = new Set([ASSET_CACHE, SHARE_CACHE, FONT_CACHE]);
+			const keep = new Set([ASSET_CACHE, SHARE_CACHE, FONT_CACHE, PAGE_CACHE]);
 			for (const key of await caches.keys()) if (!keep.has(key)) await caches.delete(key);
 			if (self.registration.navigationPreload) await self.registration.navigationPreload.enable();
 			await self.clients.claim();
@@ -77,12 +99,28 @@ self.addEventListener("fetch", (event) => {
 });
 
 async function page(event) {
+	const key = new URL(event.request.url);
+	key.search = "";
+	key.hash = "";
 	try {
 		const preloaded = await event.preloadResponse;
-		if (preloaded) return preloaded;
-		return await fetch(event.request);
+		const response = preloaded || (await fetch(event.request));
+		// Remember real pages only: not a sign-in redirect, an error or another site.
+		const type = response.headers.get("content-type") || "";
+		if (response.ok && response.type === "basic" && !response.redirected && type.includes("text/html")) {
+			const copy = response.clone();
+			event.waitUntil(
+				caches.open(PAGE_CACHE).then(async (cache) => {
+					await cache.put(key.href, copy);
+					const keys = await cache.keys();
+					for (const k of keys.slice(0, Math.max(0, keys.length - MAX_PAGES))) await cache.delete(k);
+				}),
+			);
+		}
+		return response;
 	} catch {
-		return offlinePage();
+		const saved = await caches.open(PAGE_CACHE).then((c) => c.match(key.href));
+		return saved || offlinePage();
 	}
 }
 

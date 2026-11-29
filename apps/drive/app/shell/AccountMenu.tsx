@@ -66,9 +66,26 @@ function initials(name: string | null, email: string | null): ReactNode {
 	return (parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : src[0]).toUpperCase();
 }
 
-/** Ends the Access session for every app (Access has no per-app sign-out). */
-export function signOut(returnTo?: string) {
+const signOutTasks = new Set<() => Promise<unknown> | void>();
+
+/** Something to clear before signing out (saved offline data); returns an unsubscribe. */
+export function onSignOut(task: () => Promise<unknown> | void) {
+	signOutTasks.add(task);
+	return () => {
+		signOutTasks.delete(task);
+	};
+}
+
+/**
+ * Ends the Access session for every app (Access has no per-app sign-out).
+ * Saved pages and app data are cleared first, so nothing stays on a shared device.
+ */
+export async function signOut(returnTo?: string) {
 	const q = returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : "";
+	const tasks = [...signOutTasks].map((t) => Promise.resolve().then(t).catch(() => {}));
+	if (typeof caches !== "undefined") tasks.push(caches.delete("pages-v1").catch(() => false));
+	// Never hang the sign-out on a slow clean-up.
+	await Promise.race([Promise.all(tasks), new Promise((r) => setTimeout(r, 1500))]);
 	window.location.href = `/cdn-cgi/access/logout${q}`;
 }
 
