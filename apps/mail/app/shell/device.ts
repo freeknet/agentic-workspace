@@ -1,4 +1,4 @@
-// Shared shell: keep identical in agentic-inbox and agentic-drive (app/shell/).
+// Shared shell: keep identical in agentic-inbox, agentic-drive and agentic-admin (app/shell/).
 //
 // Phone and browser features, each a no-op where the device lacks it: a short
 // vibration for feedback, the system share sheet, the phone's contact list,

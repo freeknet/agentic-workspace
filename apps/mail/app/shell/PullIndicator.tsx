@@ -1,4 +1,4 @@
-// Shared shell: keep identical in agentic-inbox and agentic-drive (app/shell/).
+// Shared shell: keep identical in agentic-inbox, agentic-drive and agentic-admin (app/shell/).
 import RefreshIcon from "@mui/icons-material/Refresh";
 import Box from "@mui/material/Box";
 import CircularProgress from "@mui/material/CircularProgress";

@@ -15,6 +15,8 @@
 		// The worker now fails closed outside local development if Access is not configured.
 		// Secrets (wrangler secret put): RESEND_API_KEY, RESEND_WEBHOOK_SECRET.
 		"DOMAINS": "example.com",
+		// The admin console, for the apps launcher (optional).
+		"ADMIN_URL": "https://admin.example.com",
 		"EMAIL_ADDRESSES": ["lawrence@example.com"],
 		"TEAM_DOMAIN": "https://your-team.cloudflareaccess.com",
 		// Audience tag of the "agentic-inbox" Access app on mail.example.com (not a secret).

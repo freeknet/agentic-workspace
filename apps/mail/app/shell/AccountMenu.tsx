@@ -1,4 +1,4 @@
-// Shared shell: keep identical in agentic-inbox and agentic-drive (app/shell/).
+// Shared shell: keep identical in agentic-inbox, agentic-drive and agentic-admin (app/shell/).
 import BrightnessAutoIcon from "@mui/icons-material/BrightnessAuto";
 import DarkModeOutlinedIcon from "@mui/icons-material/DarkModeOutlined";
 import InstallDesktopOutlinedIcon from "@mui/icons-material/InstallDesktopOutlined";

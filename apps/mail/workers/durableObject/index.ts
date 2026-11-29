@@ -1642,6 +1642,32 @@ export class MailboxDO extends DurableObject<Env> {
 		this.ctx.storage.sql.exec(`DELETE FROM push_subscriptions WHERE endpoint = ?`, endpoint);
 	}
 
+	/** Devices signed up for notifications (for the admin console): where and since when. */
+	async listPushDevices() {
+		return ([...this.ctx.storage.sql.exec(`SELECT endpoint, created_at FROM push_subscriptions ORDER BY created_at DESC`)] as Array<{ endpoint: string; created_at: number }>).map((d) => ({
+			endpoint: d.endpoint,
+			service: (() => {
+				try {
+					return new URL(d.endpoint).host;
+				} catch {
+					return "unknown";
+				}
+			})(),
+			created_at: d.created_at,
+		}));
+	}
+
+	/** Neurons per day for the last `days` days (oldest first), for the admin chart. */
+	async getAiUsageHistory(days = 14) {
+		const since = new Date(Date.now() - (days - 1) * 86_400_000).toISOString().slice(0, 10);
+		const rows = [...this.ctx.storage.sql.exec(`SELECT day, SUM(neurons) AS neurons, SUM(calls) AS calls FROM ai_usage WHERE day >= ? GROUP BY day ORDER BY day`, since)] as Array<{ day: string; neurons: number; calls: number }>;
+		const byDay = new Map(rows.map((r) => [r.day, r]));
+		return Array.from({ length: days }, (_, i) => {
+			const day = new Date(Date.now() - (days - 1 - i) * 86_400_000).toISOString().slice(0, 10);
+			return { day, neurons: byDay.get(day)?.neurons ?? 0, calls: byDay.get(day)?.calls ?? 0 };
+		});
+	}
+
 	async listPushSubscriptions() {
 		return [...this.ctx.storage.sql.exec(`SELECT endpoint, p256dh, auth FROM push_subscriptions`)] as Array<{ endpoint: string; p256dh: string; auth: string }>;
 	}

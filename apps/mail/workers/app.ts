@@ -15,6 +15,7 @@ import type { Env } from "./types";
 
 export { MailboxDO } from "./durableObject";
 export { EmailAgent } from "./agent";
+export { MailAdmin } from "./admin";
 
 /**
  * Cloudflare bindings for React Router loaders/actions. React Router 8 removed

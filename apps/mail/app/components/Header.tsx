@@ -2,7 +2,7 @@ import RefreshIcon from "@mui/icons-material/Refresh";
 import SmartToyOutlinedIcon from "@mui/icons-material/SmartToyOutlined";
 import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
-import { useIsFetching, useQueryClient } from "@tanstack/react-query";
+import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useUIStore } from "~/hooks/useUIStore";
@@ -19,6 +19,7 @@ import StarBorderIcon from "@mui/icons-material/StarBorder";
 import AttachFileIcon from "@mui/icons-material/AttachFile";
 import SendOutlinedIcon from "@mui/icons-material/SendOutlined";
 import PersonOutlineIcon from "@mui/icons-material/PersonOutlined";
+import api from "~/services/api";
 
 /** Mail's top bar: the shared shell header with Mail's refresh and agent buttons. */
 export default function Header() {
@@ -30,6 +31,7 @@ export default function Header() {
 	const { toggleSidebar, toggleAgentPanel, isAgentPanelOpen } = useUIStore();
 	const queryClient = useQueryClient();
 	const drive = useDrive();
+	const { data: config } = useQuery({ queryKey: queryKeys.config, queryFn: () => api.getConfig(), staleTime: Number.POSITIVE_INFINITY });
 	const recent = useRecentSearches("mail-recent-searches");
 
 	const isRefreshing =
@@ -62,7 +64,7 @@ export default function Header() {
 		<AppHeader
 			app="mail"
 			homeHref={inbox}
-			appUrls={{ drive: drive?.url }}
+			appUrls={{ drive: drive?.url, admin: config?.adminUrl }}
 			search={{
 				placeholder: "Search mail",
 				value: searchQuery,

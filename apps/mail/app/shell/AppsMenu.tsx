@@ -1,5 +1,6 @@
-// Shared shell: keep identical in agentic-inbox and agentic-drive (app/shell/).
+// Shared shell: keep identical in agentic-inbox, agentic-drive and agentic-admin (app/shell/).
 import AddToDriveIcon from "@mui/icons-material/AddToDrive";
+import AdminPanelSettingsIcon from "@mui/icons-material/AdminPanelSettings";
 import AppsIcon from "@mui/icons-material/Apps";
 import MailIcon from "@mui/icons-material/Mail";
 import Box from "@mui/material/Box";
@@ -11,15 +12,16 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { useState } from "react";
 
-export type AppId = "mail" | "drive";
+export type AppId = "mail" | "drive" | "admin";
 
 export const APP_BRANDS: Record<AppId, { name: string; color: string; icon: (size: number) => React.ReactNode }> = {
 	mail: { name: "Mail", color: "#ea4335", icon: (size) => <MailIcon sx={{ fontSize: size, color: "#ea4335" }} /> },
 	drive: { name: "Drive", color: "#1a73e8", icon: (size) => <AddToDriveIcon sx={{ fontSize: size, color: "#1a73e8" }} /> },
+	admin: { name: "Admin", color: "#5f6368", icon: (size) => <AdminPanelSettingsIcon sx={{ fontSize: size, color: "#5f6368" }} /> },
 };
 
 /**
- * The apps launcher (3×3 grid button). Both apps sit behind the same
+ * The apps launcher (3×3 grid button). The apps sit behind the same
  * Cloudflare Access team, so switching needs no second sign-in. Apps without
  * a URL are left out; with only the current app it renders nothing.
  */
@@ -42,7 +44,7 @@ export function AppsMenu({ current, urls }: { current: AppId; urls: Partial<Reco
 				transformOrigin={{ vertical: "top", horizontal: "right" }}
 				slotProps={{ paper: { sx: { borderRadius: 3, p: 1.5, bgcolor: "background.default" } } }}
 			>
-				<Paper sx={{ p: 1, borderRadius: 2, display: "grid", gridTemplateColumns: "repeat(2, 96px)", gap: 0.5 }}>
+				<Paper sx={{ p: 1, borderRadius: 2, display: "grid", gridTemplateColumns: `repeat(${Math.min(apps.length, 3)}, 96px)`, gap: 0.5 }}>
 					{apps.map((id) => (
 						<Stack
 							key={id}

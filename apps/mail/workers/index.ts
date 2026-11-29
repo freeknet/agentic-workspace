@@ -27,6 +27,7 @@ import { requireMailbox, type MailboxContext } from "./lib/mailbox";
 import { sameOriginOnly } from "./lib/same-origin";
 import { mailboxAi } from "./lib/ai-meter";
 import { smartReplies, summarize } from "./lib/assist";
+import { createMailboxRecord, deleteMailboxData, MailboxAdminError } from "./lib/mailbox-admin";
 
 type AppContext = Context<MailboxContext>;
 
@@ -55,7 +56,7 @@ const LabelBody = z.object({
 });
 
 // B13: settings were stored as arbitrary JSON. Unknown keys are dropped.
-const MailboxSettingsSchema = z.object({
+export const MailboxSettingsSchema = z.object({
 	fromName: z.string().max(200).optional(),
 	forwarding: z.object({ enabled: z.boolean(), email: z.union([z.email(), z.literal("")]) }).optional(),
 	signature: z.object({ enabled: z.boolean(), text: z.string().max(10_000), html: z.string().max(50_000).optional() }).optional(),
@@ -159,20 +160,11 @@ app.get("/api/v1/config", (c) => {
 	const domainsRaw = c.env.DOMAINS || "";
 	const domains = domainsRaw.split(",").map((d) => d.trim()).filter(Boolean);
 	const emailAddresses = c.env.EMAIL_ADDRESSES ?? [];
-	return c.json({ domains, emailAddresses });
+	return c.json({ domains, emailAddresses, adminUrl: c.env.ADMIN_URL || null });
 });
 
 // -- Mailboxes ------------------------------------------------------
 
-async function deletePrefix(bucket: R2Bucket, prefix: string) {
-	let cursor: string | undefined;
-	do {
-		const page = await bucket.list({ prefix, cursor });
-		const keys = page.objects.map((o) => o.key);
-		if (keys.length) await bucket.delete(keys);
-		cursor = page.truncated ? page.cursor : undefined;
-	} while (cursor);
-}
 
 app.get("/api/v1/mailboxes", async (c) => {
 	const allMailboxes = await listMailboxes(c.env.BUCKET);
@@ -180,20 +172,13 @@ app.get("/api/v1/mailboxes", async (c) => {
 });
 
 app.post("/api/v1/mailboxes", async (c) => {
-	const { name, settings, email: rawEmail } = CreateMailboxBody.parse(await c.req.json());
-	const email = rawEmail.toLowerCase();
-	const allowedAddresses = (c.env.EMAIL_ADDRESSES ?? []) as string[];
-	if (allowedAddresses.length > 0 && !allowedAddresses.map((a) => a.toLowerCase()).includes(email)) {
-		return c.json({ error: "Mailbox creation is restricted to configured EMAIL_ADDRESSES" }, 403);
+	const { name, settings, email } = CreateMailboxBody.parse(await c.req.json());
+	try {
+		return c.json(await createMailboxRecord(c.env, email, name, settings), 201);
+	} catch (e) {
+		if (e instanceof MailboxAdminError) return c.json({ error: e.message }, e.status);
+		throw e;
 	}
-	const key = `mailboxes/${email}.json`;
-	if (await c.env.BUCKET.head(key)) return c.json({ error: "Mailbox already exists" }, 409);
-	const defaultSettings = { fromName: name, forwarding: { enabled: false, email: "" }, signature: { enabled: false, text: "" }, autoReply: { enabled: false, subject: "", message: "" } };
-	const finalSettings = { ...defaultSettings, ...settings };
-	await c.env.BUCKET.put(key, JSON.stringify(finalSettings));
-	const stub = c.env.MAILBOX.get(c.env.MAILBOX.idFromName(email));
-	await stub.getFolders();
-	return c.json({ id: email, email, name, settings: finalSettings }, 201);
 });
 
 app.get("/api/v1/mailboxes/:mailboxId", async (c) => {
@@ -213,15 +198,12 @@ app.put("/api/v1/mailboxes/:mailboxId", async (c) => {
 });
 
 app.delete("/api/v1/mailboxes/:mailboxId", async (c) => {
-	const mailboxId = c.req.param("mailboxId")!;
-	const key = `mailboxes/${mailboxId}.json`;
-	if (!(await c.env.BUCKET.head(key))) return c.json({ error: "Not found" }, 404);
-	// Purge the mailbox's Durable Object data, then its R2 blobs, then the record.
-	const stub = c.env.MAILBOX.get(c.env.MAILBOX.idFromName(mailboxId));
-	const emailIds = await stub.purge();
-	for (const id of emailIds) await deletePrefix(c.env.BUCKET, `attachments/${id}/`);
-	await deletePrefix(c.env.BUCKET, `raw/${mailboxId}/`);
-	await c.env.BUCKET.delete(key);
+	try {
+		await deleteMailboxData(c.env, c.req.param("mailboxId")!);
+	} catch (e) {
+		if (e instanceof MailboxAdminError) return c.json({ error: e.message }, e.status);
+		throw e;
+	}
 	return c.body(null, 204);
 });
 
