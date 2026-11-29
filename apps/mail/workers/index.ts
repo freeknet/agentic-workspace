@@ -363,7 +363,7 @@ app.post("/api/v1/mailboxes/:mailboxId/emails/:id/snooze", async (c: AppContext)
 		return c.json({ error: "Pick a time in the next year" }, 400);
 	}
 	const at = new Date(t).toISOString();
-	const moved = await (c.var.mailboxStub as any).snooze(c.req.param("id")!, at);
+	const moved = await (c.var.mailboxStub as any).snooze(c.req.param("id")!, at, c.req.param("mailboxId"));
 	return moved ? c.json({ status: "snoozed", until: at, moved }) : c.json({ error: "Email not found" }, 404);
 });
 

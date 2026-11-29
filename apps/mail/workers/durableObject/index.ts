@@ -9,6 +9,7 @@ import type { SQL } from "drizzle-orm";
 import * as schema from "../db/schema";
 import { Folders } from "../../shared/folders";
 import { applyFilters, type MailFilter, matchesFilter } from "../../shared/filters";
+import { notifyNewMail } from "../routes/push";
 import type { Env } from "../types";
 import { applyMigrations, mailboxMigrations } from "./migrations";
 import { Outbox, type OutboxPayload, type WebhookEvent } from "./outbox";
@@ -802,7 +803,9 @@ export class MailboxDO extends DurableObject<Env> {
 	 * Snooze a conversation until `until` (ISO time): its messages in the
 	 * email's folder move to Snoozed and come back to the inbox, unread, then.
 	 */
-	async snooze(id: string, until: string): Promise<number> {
+	async snooze(id: string, until: string, mailboxId?: string): Promise<number> {
+		// Remembered so the alarm can send the "it's back" notification for this mailbox.
+		if (mailboxId) await this.ctx.storage.put("mailbox_id", mailboxId);
 		const ids = this.#conversationInFolder(id);
 		for (const msg of ids) {
 			this.db.update(schema.emails).set({ folder_id: Folders.SNOOZED, snoozed_until: until }).where(eq(schema.emails.id, msg)).run();
@@ -821,17 +824,20 @@ export class MailboxDO extends DurableObject<Env> {
 		return ids.length;
 	}
 
-	/** Return everything whose snooze is over; the newest message of each conversation becomes unread. */
-	#wakeSnoozed(now: number) {
+	/**
+	 * Return everything whose snooze is over; the newest message of each
+	 * conversation becomes unread. Returns those newest messages.
+	 */
+	#wakeSnoozed(now: number): { id: string; sender: string; subject: string }[] {
 		const due = [
 			...this.ctx.storage.sql.exec(
-				`SELECT id, COALESCE(thread_id, id) AS conv, date FROM emails WHERE folder_id = ?1 AND snoozed_until <= ?2`,
+				`SELECT id, COALESCE(thread_id, id) AS conv, date, sender, subject FROM emails WHERE folder_id = ?1 AND snoozed_until <= ?2`,
 				Folders.SNOOZED,
 				new Date(now).toISOString(),
 			),
-		] as { id: string; conv: string; date: string }[];
-		if (!due.length) return;
-		const newest = new Map<string, { id: string; date: string }>();
+		] as { id: string; conv: string; date: string; sender: string; subject: string }[];
+		if (!due.length) return [];
+		const newest = new Map<string, { id: string; date: string; sender: string; subject: string }>();
 		for (const r of due) {
 			const cur = newest.get(r.conv);
 			if (!cur || (r.date ?? "") > (cur.date ?? "")) newest.set(r.conv, r);
@@ -844,6 +850,7 @@ export class MailboxDO extends DurableObject<Env> {
 				.where(eq(schema.emails.id, r.id))
 				.run();
 		}
+		return [...newest.values()].map((r) => ({ id: r.id, sender: r.sender ?? "", subject: r.subject ?? "" }));
 	}
 
 	#nextSnoozeAt(): number | null {
@@ -1363,7 +1370,13 @@ export class MailboxDO extends DurableObject<Env> {
 		await this.outbox.processDue(now, (id, status) => {
 			this.db.update(schema.emails).set({ delivery_status: status }).where(eq(schema.emails.id, id)).run();
 		});
-		this.#wakeSnoozed(now);
+		const woken = this.#wakeSnoozed(now);
+		// Snoozed mail that comes back notifies like new mail (a few at most).
+		const mailboxId = woken.length ? await this.ctx.storage.get<string>("mailbox_id") : undefined;
+		if (mailboxId) {
+			const self = this as unknown as DurableObjectStub<MailboxDO>;
+			for (const w of woken.slice(0, 3)) await notifyNewMail(this.env, self, mailboxId, { emailId: w.id, sender: w.sender, subject: w.subject });
+		}
 		const next = this.#nextWake();
 		if (next !== null) await this.ctx.storage.setAlarm(Math.max(next, Date.now() + 1000));
 	}
