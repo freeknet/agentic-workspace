@@ -11,7 +11,7 @@ import { UNDO_DELAY_MS, type WebhookEvent } from "./durableObject/outbox";
 import { verifySvixSignature } from "./lib/svix";
 import type { AutoReplySettings } from "./durableObject/autoreply";
 import { isAgentModel } from "../shared/ai-models";
-import { Folders, STARRED_VIEW } from "../shared/folders";
+import { Folders, SCHEDULED_VIEW, STARRED_VIEW } from "../shared/folders";
 import type { MailFilter } from "../shared/filters";
 import {
 	validateSender,
@@ -229,6 +229,8 @@ app.get("/api/v1/mailboxes/:mailboxId/emails", async (c: AppContext) => {
 	const sortDirection = c.req.query("sortDirection") as "ASC" | "DESC" | undefined;
 	const stub = c.var.mailboxStub;
 
+	// Scheduled: sends waiting for a later time, soonest first.
+	if (folder === SCHEDULED_VIEW) return c.json(await (stub as any).listScheduled(page, limit));
 	// Starred is a view, not a folder: every starred message outside Spam and Trash.
 	if (folder === STARRED_VIEW) {
 		const opts = { query: "", is_starred: true, exclude_folders: [Folders.SPAM, Folders.TRASH] };

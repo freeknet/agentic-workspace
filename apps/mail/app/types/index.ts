@@ -68,6 +68,8 @@ export interface Email {
 	has_attachments?: boolean;
 	/** Single email: its conversation is muted (replies skip the inbox). */
 	muted?: boolean;
+	/** Scheduled view: when it will be sent (ISO time). */
+	send_at?: string | null;
 	/** In Snoozed: when it comes back to the inbox (ISO time). */
 	snoozed_until?: string | null;
 }

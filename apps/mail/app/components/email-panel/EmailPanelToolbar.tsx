@@ -39,6 +39,10 @@ import ListItemIcon from "@mui/material/ListItemIcon";
 import { SnoozeMenu } from "~/components/SnoozeMenu";
 import NotificationsOffOutlinedIcon from "@mui/icons-material/NotificationsOffOutlined";
 import NotificationsActiveOutlinedIcon from "@mui/icons-material/NotificationsActiveOutlined";
+import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
+import ChevronRightIcon from "@mui/icons-material/ChevronRight";
+import Typography from "@mui/material/Typography";
+import { neighbours, useListNav } from "~/lib/listNav";
 
 interface EmailPanelToolbarProps {
 	email: Email;
@@ -91,6 +95,8 @@ export default function EmailPanelToolbar({
 	const [snoozeAnchor, setSnoozeAnchor] = useState<HTMLElement | null>(null);
 	const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
 	const inSpam = email.folder_id === "spam";
+	const nav = useListNav();
+	const pos = neighbours(nav, email.id);
 	const canSpam = !isDraftFolder && email.folder_id !== "sent" && email.folder_id !== "trash";
 	// Tooltips name the keyboard shortcut too ("?" lists them all).
 	const hint = (title: string, key?: string) => (key ? `${title} (${key})` : title);
@@ -192,6 +198,28 @@ export default function EmailPanelToolbar({
 			<SnoozeMenu anchor={snoozeAnchor} onClose={() => setSnoozeAnchor(null)} onPick={(until) => onSnooze?.(until)} />
 
 			<Box sx={{ [WIDE]: { ml: "auto" }, display: "flex", alignItems: "center", gap: 0.25 }}>
+				{/* Gmail's "3 of 50" with Newer / Older (also k / j). */}
+				{pos && (
+					<Box sx={{ display: "none", [WIDE]: { display: "flex" }, alignItems: "center", gap: 0.25, mr: 0.5 }}>
+						<Typography variant="caption" color="text.secondary" sx={{ whiteSpace: "nowrap", mr: 0.5 }}>
+							{pos.position.toLocaleString()} of {pos.total.toLocaleString()}
+						</Typography>
+						<Tooltip title="Newer (k)">
+							<span>
+								<IconButton size="small" aria-label="Newer" disabled={!pos.newer} onClick={() => pos.newer && nav?.open(pos.newer)}>
+									<ChevronLeftIcon />
+								</IconButton>
+							</span>
+						</Tooltip>
+						<Tooltip title="Older (j)">
+							<span>
+								<IconButton size="small" aria-label="Older" disabled={!pos.older} onClick={() => pos.older && nav?.open(pos.older)}>
+									<ChevronRightIcon />
+								</IconButton>
+							</span>
+						</Tooltip>
+					</Box>
+				)}
 				{iconButton("Delete", <DeleteOutlinedIcon />, onDelete, "#")}
 				<Tooltip title="More">
 					<IconButton size="small" aria-label="More" aria-haspopup="menu" onClick={(e) => setMoreAnchor(e.currentTarget)}>

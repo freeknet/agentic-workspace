@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 import { rainbowFor } from "~/theme";
 import StarBorderIcon from "@mui/icons-material/StarBorder";
 import SnoozeIcon from "@mui/icons-material/SnoozeOutlined";
+import ScheduleSendOutlinedIcon from "@mui/icons-material/ScheduleSendOutlined";
 
 /** Each folder's rainbow colour: system folders fixed, yours by id. */
 const SYSTEM_COLORS: Record<string, string> = {
@@ -20,6 +21,7 @@ const SYSTEM_COLORS: Record<string, string> = {
 	spam: "#e37400",
 	starred: "#fbbc04",
 	snoozed: "#f538a0",
+	scheduled: "#24c1e0",
 };
 
 export function folderColor(id: string): string {
@@ -44,6 +46,8 @@ export function folderIcon(id: string, props: { fontSize?: "small" | "medium" | 
 			return <StarBorderIcon {...props} />;
 		case "snoozed":
 			return <SnoozeIcon {...props} />;
+		case "scheduled":
+			return <ScheduleSendOutlinedIcon {...props} />;
 		default:
 			return <FolderOutlinedIcon {...props} />;
 	}

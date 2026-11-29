@@ -25,18 +25,19 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { type FormEvent, useMemo, useState } from "react";
 import { Link as RouterLink, useLocation, useNavigate, useParams } from "react-router";
-import { Folders, STARRED_VIEW, SYSTEM_FOLDER_IDS } from "shared/folders";
+import { Folders, SCHEDULED_VIEW, STARRED_VIEW, SYSTEM_FOLDER_IDS } from "shared/folders";
 import { useCreateFolder, useFolders } from "~/queries/folders";
 import { useMailbox } from "~/queries/mailboxes";
 import { useUIStore } from "~/hooks/useUIStore";
 import { useToast } from "~/lib/toast";
-import { SidebarFooter, SidebarFrame, SidebarItem, SidebarPrimaryButton, SidebarSection } from "~/shell/Sidebar";
+import { SidebarFooter, SidebarFrame, SidebarItem, SidebarPrimaryButton, SidebarScroll, SidebarSection } from "~/shell/Sidebar";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import { rainbowFor } from "~/theme";
 import { folderColor } from "~/lib/folders";
 import ReportGmailerrorredOutlinedIcon from "@mui/icons-material/ReportGmailerrorredOutlined";
 import SnoozeIcon from "@mui/icons-material/SnoozeOutlined";
 import StarBorderIcon from "@mui/icons-material/StarBorder";
+import ScheduleSendOutlinedIcon from "@mui/icons-material/ScheduleSendOutlined";
 
 const FOLDER_ICONS: Record<string, React.ReactNode> = {
 	[Folders.INBOX]: <InboxOutlinedIcon />,
@@ -47,6 +48,7 @@ const FOLDER_ICONS: Record<string, React.ReactNode> = {
 	[Folders.SPAM]: <ReportGmailerrorredOutlinedIcon />,
 	[Folders.SNOOZED]: <SnoozeIcon />,
 	[STARRED_VIEW]: <StarBorderIcon />,
+	[SCHEDULED_VIEW]: <ScheduleSendOutlinedIcon />,
 };
 
 // Gmail's order. Starred is a view across folders; it has no unread count.
@@ -55,6 +57,7 @@ const SYSTEM_FOLDER_LINKS = [
 	{ id: STARRED_VIEW, label: "Starred" },
 	{ id: Folders.SNOOZED, label: "Snoozed" },
 	{ id: Folders.SENT, label: "Sent" },
+	{ id: SCHEDULED_VIEW, label: "Scheduled" },
 	{ id: Folders.DRAFT, label: "Drafts" },
 	{ id: Folders.ARCHIVE, label: "Archive" },
 	{ id: Folders.SPAM, label: "Spam" },
@@ -124,7 +127,7 @@ export default function Sidebar() {
 	// Conversations dragged from the list drop on a folder (or on Starred to star them).
 	const [dropOn, setDropOn] = useState<string | null>(null);
 	const MAIL_DRAG = "application/x-mail-ids";
-	const droppable = (id: string) => id !== Folders.DRAFT && id !== Folders.SENT && id !== Folders.SNOOZED;
+	const droppable = (id: string) => id !== Folders.DRAFT && id !== Folders.SENT && id !== Folders.SNOOZED && id !== SCHEDULED_VIEW;
 	const dropProps = (folderId: string) =>
 		droppable(folderId)
 			? {
@@ -167,7 +170,7 @@ export default function Sidebar() {
 				}}
 			/>
 
-			<Box sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+			<SidebarScroll>
 				<List aria-label="Mail folders" disablePadding>
 					{SYSTEM_FOLDER_LINKS.map((folder) =>
 						// Only Inbox and Spam show a count, as in Gmail; snoozed and archived mail is out of the way.
@@ -199,7 +202,7 @@ export default function Sidebar() {
 						}}
 					/>
 				</List>
-			</Box>
+			</SidebarScroll>
 
 			{/* Which mailbox this is, where Drive shows its storage meter. */}
 			<SidebarFooter>

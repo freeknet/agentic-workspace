@@ -1212,6 +1212,30 @@ export class MailboxDO extends DurableObject<Env> {
 		return result;
 	}
 
+	/**
+	 * The Scheduled view: messages waiting in the outbox for a later send time
+	 * (not the short undo window), soonest first, with when they'll go.
+	 */
+	async listScheduled(page = 1, limit = 25) {
+		const now = Date.now();
+		const lim = Math.min(Math.max(limit, 1), 100);
+		const rows = [
+			...this.ctx.storage.sql.exec(
+				`SELECT e.id, e.subject, e.sender, e.recipient, e.cc, e.date, e.read, e.starred, e.thread_id, e.folder_id,
+					SUBSTR(COALESCE(e.body_text, e.body), 1, 300) AS snippet, o.send_at,
+					EXISTS (SELECT 1 FROM attachments a WHERE a.email_id = e.id AND COALESCE(a.disposition, '') != 'inline') AS has_attachments
+				 FROM outbox o JOIN emails e ON e.id = o.id
+				 WHERE o.status = 'queued' AND o.attempts = 0 AND o.send_at > ?1 + 30000
+				 ORDER BY o.send_at ASC LIMIT ?2 OFFSET ?3`,
+				now,
+				lim,
+				(Math.max(page, 1) - 1) * lim,
+			),
+		].map((r: any) => ({ ...r, read: true, starred: !!r.starred, has_attachments: !!r.has_attachments, send_at: new Date(r.send_at).toISOString() }));
+		const total = ([...this.ctx.storage.sql.exec(`SELECT COUNT(*) AS n FROM outbox WHERE status = 'queued' AND attempts = 0 AND send_at > ?1 + 30000`, now)][0] as { n: number }).n;
+		return { emails: rows, totalCount: total };
+	}
+
 	async getOutboxEntry(id: string) {
 		const row = this.outbox.get(id);
 		if (!row) return null;

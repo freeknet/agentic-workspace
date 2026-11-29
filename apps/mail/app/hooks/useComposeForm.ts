@@ -23,6 +23,10 @@ import { useUIStore } from "~/hooks/useUIStore";
 import { driveLinksHtml, driveLinksText, useComposeAttachments } from "~/hooks/useComposeAttachments";
 import { useDrive } from "~/queries/drive";
 import { saveCompose } from "~/lib/composeRestore";
+import { useQueryClient } from "@tanstack/react-query";
+import { usePrefs } from "~/lib/prefs";
+import { Folders } from "shared/folders";
+import api from "~/services/api";
 
 function appendUniqueAddress(
 	addresses: string[],
@@ -183,6 +187,7 @@ function buildInitialComposeFields(
 export function useComposeForm(mailboxId?: string, _folder?: string) {
 	const toastManager = useToast();
 	const { composeOptions, closePanel, closeCompose } = useUIStore();
+	const qc = useQueryClient();
 	const { data: currentMailbox } = useMailbox(mailboxId);
 	const sendEmailMutation = useSendEmail();
 	const saveDraftMutation = useSaveDraft();
@@ -334,6 +339,15 @@ export function useComposeForm(mailboxId?: string, _folder?: string) {
 			notifyQueued(mailboxId, result);
 			resetAttachments();
 			onClose();
+			// Send & archive: a reply to an inbox conversation takes it out of the inbox.
+			const original = composeOptions.originalEmail;
+			if ((mode === "reply" || mode === "reply-all") && usePrefs.getState().sendAndArchive && original?.folder_id === Folders.INBOX) {
+				void archiveConversation(mailboxId, original).then(() => {
+					closePanel();
+					qc.invalidateQueries({ queryKey: ["emails", mailboxId] });
+					qc.invalidateQueries({ queryKey: ["folders", mailboxId] });
+				});
+			}
 		} catch (err: unknown) { const message = (err instanceof Error ? err.message : null) || "Failed to send email."; setError(message); toastManager.add({ title: message, variant: "error" }); }
 		finally { setIsSending(false); }
 	};
@@ -344,4 +358,15 @@ export function useComposeForm(mailboxId?: string, _folder?: string) {
 	};
 
 	return { attachments, discardCompose, to, setTo, cc, setCc, bcc, setBcc, showCcBcc, setShowCcBcc, subject, setSubject, body, setBody, error, setError, isSavingDraft, isSending, formTitle, handleSaveDraft, handleSend, closeCompose, closePanel };
+}
+
+/** Move every inbox message of the conversation to Archive (Send & archive). */
+async function archiveConversation(mailboxId: string, original: { id: string; thread_id?: string | null }) {
+	try {
+		const messages = original.thread_id ? await api.getThread(mailboxId, original.thread_id) : [];
+		const ids = new Set([original.id, ...messages.filter((m) => m.folder_id === Folders.INBOX).map((m) => m.id)]);
+		await Promise.all([...ids].map((id) => api.moveEmail(mailboxId, id, Folders.ARCHIVE)));
+	} catch {
+		// The reply is sent either way; archiving is a convenience.
+	}
 }

@@ -169,8 +169,8 @@ export function SidebarItem({ icon, label, selected, to, onClick, count, color, 
 					flexDirection: "column",
 					gap: 0.5,
 					mx: "auto",
-					mb: 0.5,
-					py: 0.5,
+					mb: 0.25,
+					py: 0.25,
 					px: 0,
 					width: 72,
 					bgcolor: "transparent !important",
@@ -220,6 +220,19 @@ export function SidebarItem({ icon, label, selected, to, onClick, count, color, 
 				</Box>
 			)}
 		</ListItemButton>
+	);
+}
+
+/**
+ * The scrolling middle of the sidebar. Never scrolls sideways; in the rail
+ * the scrollbar is hidden (it still scrolls) so it can't crowd the icons.
+ */
+export function SidebarScroll({ children }: { children: ReactNode }) {
+	const rail = useRail();
+	return (
+		<Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden", scrollbarWidth: rail ? "none" : "thin", "&::-webkit-scrollbar": rail ? { display: "none" } : {} }}>
+			{children}
+		</Box>
 	);
 }
 

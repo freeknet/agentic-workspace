@@ -35,7 +35,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { isTyping, useShortcuts } from "~/shell/Shortcuts";
-import { Folders, STARRED_VIEW } from "shared/folders";
+import { Folders, SCHEDULED_VIEW, STARRED_VIEW } from "shared/folders";
 import { formatListDate } from "shared/dates";
 import MailboxSplitView from "~/components/MailboxSplitView";
 import { DeliveryBadge } from "~/components/DeliveryBadge";
@@ -69,6 +69,9 @@ import { formatSnoozeTime } from "~/lib/snooze";
 import NotificationsOffOutlinedIcon from "@mui/icons-material/NotificationsOffOutlined";
 import ReportGmailerrorredOutlinedIcon from "@mui/icons-material/ReportGmailerrorredOutlined";
 import DoneAllIcon from "@mui/icons-material/DoneAll";
+import ScheduleSendOutlinedIcon from "@mui/icons-material/ScheduleSendOutlined";
+import CancelScheduleSendOutlinedIcon from "@mui/icons-material/CancelScheduleSendOutlined";
+import { setListNav } from "~/lib/listNav";
 
 const FOLDER_EMPTY_STATES: Record<
 	string,
@@ -106,6 +109,12 @@ const FOLDER_EMPTY_STATES: Record<
 		icon: <SnoozeIcon />,
 		title: "Nothing snoozed",
 		description: "Snooze a conversation to tuck it away; it comes back to your inbox, unread, at the time you pick.",
+	},
+	[SCHEDULED_VIEW]: {
+		icon: <ScheduleSendOutlinedIcon />,
+		title: "Nothing scheduled",
+		description: "Use the arrow beside Send to pick a time; the message waits here until then, and you can cancel it.",
+		showCompose: true,
 	},
 	[STARRED_VIEW]: {
 		icon: <StarBorderIcon />,
@@ -768,6 +777,24 @@ export default function EmailListRoute() {
 		}
 	};
 
+	// The open conversation's Newer/Older arrows step through this list (this page).
+	const navRef = useRef({ emails, open: handleRowClick });
+	navRef.current = { emails, open: handleRowClick };
+	useEffect(() => {
+		setListNav({
+			ids: emails.map((e) => e.id),
+			offset: (page - 1) * pageSize,
+			total: totalCount,
+			open: (id) => {
+				const i = navRef.current.emails.findIndex((e) => e.id === id);
+				if (i < 0) return;
+				setCursor(i);
+				navRef.current.open(navRef.current.emails[i]);
+			},
+		});
+	}, [emails, page, pageSize, totalCount]);
+	useEffect(() => () => setListNav(null), []);
+
 	const formatParticipants = (email: Email): string => {
 		if (email.participants) {
 			const names = email.participants
@@ -789,7 +816,22 @@ export default function EmailListRoute() {
 	const [snoozeAt, setSnoozeAt] = useState<{ top: number; left: number; ids: string[]; open: boolean } | null>(null);
 	const { snooze, unsnooze } = useSnoozeActions(mailboxId);
 	const inSnoozed = folder === Folders.SNOOZED;
-	const canSnooze = folder !== Folders.DRAFT && folder !== Folders.SENT && folder !== Folders.TRASH && folder !== Folders.SPAM && !inSnoozed;
+	const inScheduled = folder === SCHEDULED_VIEW;
+	/** Cancel scheduled sends: they go back to Drafts, as Gmail does. */
+	async function cancelScheduled(ids: string[]) {
+		if (!mailboxId || !ids.length) return;
+		const results = await Promise.allSettled(ids.map((id) => api.cancelSend(mailboxId, id)));
+		const failed = results.filter((r) => r.status === "rejected").length;
+		if (selectedEmailId && ids.includes(selectedEmailId)) closePanel();
+		setSelected(new Set());
+		invalidateMail();
+		toast.add(
+			failed
+				? { title: failed === ids.length ? "Too late to cancel: already sending" : `${ids.length - failed} cancelled; ${failed} already sending`, variant: "error" }
+				: { title: ids.length === 1 ? "Send cancelled; it's in Drafts" : `Cancelled ${ids.length}; they're in Drafts`, variant: "success" },
+		);
+	}
+	const canSnooze = folder !== Folders.DRAFT && folder !== Folders.SENT && folder !== Folders.TRASH && folder !== Folders.SPAM && !inSnoozed && folder !== SCHEDULED_VIEW;
 	const openSnooze = (ids: string[], el?: Element | null) => {
 		const r = el?.getBoundingClientRect();
 		setSnoozeAt({ top: r ? r.bottom : window.innerHeight / 3, left: r ? r.left : window.innerWidth / 2, ids, open: true });
@@ -831,6 +873,12 @@ export default function EmailListRoute() {
 			setMenu(null);
 			void fn();
 		};
+		if (inScheduled) {
+			return [
+				one && <MenuEntry key="open" icon={<OpenInNewIcon fontSize="small" />} label="Open" hint="Enter" onClick={run(() => handleRowClick(email))} />,
+				<MenuEntry key="cancel" icon={<CancelScheduleSendOutlinedIcon fontSize="small" />} label="Cancel send" danger onClick={run(() => cancelScheduled(ids))} />,
+			].filter(Boolean);
+		}
 		return [
 			one && <MenuEntry key="open" icon={<OpenInNewIcon fontSize="small" />} label="Open" hint="Enter" onClick={run(() => handleRowClick(email))} />,
 			one && folder !== Folders.DRAFT && (
@@ -943,6 +991,11 @@ export default function EmailListRoute() {
 											<ArchiveOutlinedIcon />
 										</ActionButton>
 									)}
+									{inScheduled && (
+										<ActionButton title="Cancel send" disabled={bulkBusy} onClick={() => void cancelScheduled([...selected])}>
+											<CancelScheduleSendOutlinedIcon />
+										</ActionButton>
+									)}
 									{canSnooze && (
 										<ActionButton title="Snooze" disabled={bulkBusy} onClick={(e) => openSnooze([...selected], e.currentTarget)}>
 											<SnoozeIcon />
@@ -1047,14 +1100,14 @@ export default function EmailListRoute() {
 							const row = (
 								<Collapse key={email.id} timeout={200}>
 								<SwipeRow
-									disabled={folder === Folders.ARCHIVE || folder === Folders.TRASH || folder === Folders.DRAFT}
+									disabled={folder === Folders.ARCHIVE || folder === Folders.TRASH || folder === Folders.DRAFT || inScheduled}
 									onSwipe={() => void bulkMove(Folders.ARCHIVE, [email.id])}
 								>
 								<Box
 									className="mail-row"
 									role="button"
 									tabIndex={0}
-									draggable={folder !== Folders.DRAFT}
+									draggable={folder !== Folders.DRAFT && !inScheduled}
 									onDragStart={(e) => {
 										const ids = selected.has(email.id) ? [...selected] : [email.id];
 										e.dataTransfer.setData("application/x-mail-ids", JSON.stringify(ids));
@@ -1212,7 +1265,14 @@ export default function EmailListRoute() {
 													<AttachFileIcon aria-label="Has attachments" sx={{ fontSize: 16, color: "text.secondary", transform: "rotate(45deg)" }} />
 												</Tooltip>
 											)}
-											{inSnoozed && email.snoozed_until ? (
+											{inScheduled && email.send_at ? (
+												<Tooltip title={`Sends ${new Date(email.send_at).toLocaleString()}`}>
+													<Typography variant="caption" sx={{ display: "inline-flex", alignItems: "center", gap: 0.25, fontWeight: 600, color: "#1a73e8", whiteSpace: "nowrap", fontSize: 12 }}>
+														<ScheduleSendOutlinedIcon sx={{ fontSize: 14 }} />
+														{formatSnoozeTime(new Date(email.send_at))}
+													</Typography>
+												</Tooltip>
+											) : inSnoozed && email.snoozed_until ? (
 												<Tooltip title={`Snoozed until ${new Date(email.snoozed_until).toLocaleString()}`}>
 													<Typography variant="caption" sx={{ display: "inline-flex", alignItems: "center", gap: 0.25, fontWeight: 600, color: "#e8710a", whiteSpace: "nowrap", fontSize: 12 }}>
 														<SnoozeIcon sx={{ fontSize: 14 }} />

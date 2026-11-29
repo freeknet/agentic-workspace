@@ -472,6 +472,11 @@ export default function SettingsRoute() {
 							onChange={(v) => prefs.set("markReadOnOpen", v)}
 							label="Mark an email as read when I open it"
 						/>
+						<Toggle
+							checked={prefs.sendAndArchive}
+							onChange={(v) => prefs.set("sendAndArchive", v)}
+							label="Send & archive: replying to a message in the inbox also archives the conversation"
+						/>
 						<Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
 							<Toggle
 								checked={prefs.keyboardShortcuts}

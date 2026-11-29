@@ -23,6 +23,9 @@ export const Folders = {
 /** Not a stored folder: every starred message outside Spam and Trash. */
 export const STARRED_VIEW = "starred";
 
+/** Not a stored folder: sent messages waiting for their scheduled time. */
+export const SCHEDULED_VIEW = "scheduled";
+
 export type FolderId = (typeof Folders)[keyof typeof Folders];
 
 /**
@@ -50,6 +53,7 @@ export const FOLDER_DISPLAY_NAMES: Record<string, string> = {
 	[Folders.SPAM]: "Spam",
 	[Folders.SNOOZED]: "Snoozed",
 	[STARRED_VIEW]: "Starred",
+	[SCHEDULED_VIEW]: "Scheduled",
 };
 
 /** Formatted string for tool parameter descriptions (agent + MCP). */

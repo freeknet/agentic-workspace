@@ -48,6 +48,8 @@ interface Prefs {
 	refreshSeconds: 0 | 15 | 30 | 60;
 	/** Gmail-style single-key shortcuts ("?" lists them). */
 	keyboardShortcuts: boolean;
+	/** Replying from the inbox also archives the conversation (Gmail's "Send & archive"). */
+	sendAndArchive: boolean;
 	set: <K extends keyof Prefs>(key: K, value: Prefs[K]) => void;
 	reset: () => void;
 }
@@ -67,6 +69,7 @@ export const DEFAULT_PREFS = {
 	pageSize: 25 as const,
 	refreshSeconds: 30 as const,
 	keyboardShortcuts: true,
+	sendAndArchive: false,
 };
 
 export const usePrefs = create<Prefs>()(

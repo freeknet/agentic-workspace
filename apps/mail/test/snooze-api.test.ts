@@ -158,3 +158,30 @@ describe("Filters", () => {
 		expect((await api(`${base}/filters/apply`, post({ id: "bad", actions: { archive: "yes" } }))).status).toBe(400);
 	});
 });
+
+describe("Scheduled view", () => {
+	beforeEach(async () => {
+		await createMailbox();
+	});
+
+	it("lists sends waiting for a later time, soonest first, and cancel moves them to Drafts", async () => {
+		const later = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+		for (const [subject, h] of [["In two hours", 2], ["In one hour", 1]] as const) {
+			const res = await api(`${base}/emails`, post({ to: "bob@other.test", from: MAILBOX, subject, text: "hi", send_at: later(h) }));
+			expect(res.status).toBe(202);
+		}
+		// A normal send (only the short undo window) is not "scheduled".
+		await api(`${base}/emails`, post({ to: "bob@other.test", from: MAILBOX, subject: "Now", text: "hi" }));
+
+		const res = (await (await api(`${base}/emails?folder=scheduled`)).json()) as { emails: Array<{ id: string; subject: string; send_at: string }>; totalCount: number };
+		expect(res.emails.map((e) => e.subject)).toEqual(["In one hour", "In two hours"]);
+		expect(res.totalCount).toBe(2);
+		expect(Date.parse(res.emails[0].send_at)).toBeGreaterThan(Date.now());
+
+		expect((await api(`${base}/emails/${res.emails[0].id}/cancel-send`, post())).status).toBe(200);
+		const after = (await (await api(`${base}/emails?folder=scheduled`)).json()) as { emails: unknown[] };
+		expect(after.emails).toHaveLength(1);
+		const drafts = (await (await api(`${base}/emails?folder=draft`)).json()) as { emails: Array<{ subject: string }> };
+		expect(drafts.emails.map((e) => e.subject)).toContain("In one hour");
+	});
+});

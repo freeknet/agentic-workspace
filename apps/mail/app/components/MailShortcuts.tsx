@@ -31,6 +31,7 @@ import { useShellLayout } from "~/shell/layout";
 import { type Command, CommandPalette, type ShortcutGroup, ShortcutsDialog, useShortcuts } from "~/shell/Shortcuts";
 import StarBorderIcon from "@mui/icons-material/StarBorder";
 import SnoozeIcon from "@mui/icons-material/SnoozeOutlined";
+import ScheduleSendOutlinedIcon from "@mui/icons-material/ScheduleSendOutlined";
 
 /** Every Mail shortcut, for the "?" dialog. The list shortcuts live in routes/email-list.tsx. */
 export const MAIL_SHORTCUT_GROUPS: ShortcutGroup[] = [
@@ -94,6 +95,7 @@ const FOLDER_META: Record<string, { label: string; icon: React.ReactNode; keys?:
 	starred: { label: "Starred", icon: <StarBorderIcon fontSize="small" />, keys: "g s" },
 	snoozed: { label: "Snoozed", icon: <SnoozeIcon fontSize="small" />, keys: "g b" },
 	sent: { label: "Sent", icon: <SendOutlinedIcon fontSize="small" />, keys: "g t" },
+	scheduled: { label: "Scheduled", icon: <ScheduleSendOutlinedIcon fontSize="small" /> },
 	draft: { label: "Drafts", icon: <DraftsOutlinedIcon fontSize="small" />, keys: "g d" },
 	archive: { label: "Archive", icon: <ArchiveOutlinedIcon fontSize="small" />, keys: "g a" },
 	trash: { label: "Trash", icon: <DeleteOutlineIcon fontSize="small" />, keys: "g #" },
@@ -160,7 +162,7 @@ export default function MailShortcuts() {
 			{ id: "refresh", group: "Actions", label: "Refresh", icon: <RefreshIcon fontSize="small" />, keys: "shift+r", keywords: "reload sync", run: refresh },
 		];
 		const systemIds = SYSTEM_FOLDER_IDS as readonly string[];
-		for (const id of ["inbox", "starred", "snoozed", ...systemIds.filter((x) => x !== "inbox"), "spam"]) {
+		for (const id of ["inbox", "starred", "snoozed", ...systemIds.filter((x) => x !== "inbox"), "scheduled", "spam"]) {
 			const meta = FOLDER_META[id];
 			if (meta) list.push({ id: `go-${id}`, group: "Go to", label: meta.label, icon: meta.icon, keys: meta.keys, keywords: "folder open", run: () => go(id) });
 		}

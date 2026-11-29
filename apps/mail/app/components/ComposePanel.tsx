@@ -20,6 +20,8 @@ import { AttachButton, AttachmentChips, FromDriveButton, useFileDrop } from "./C
 import ScheduleSendButton from "./ScheduleSendButton";
 import { RecipientField } from "~/components/RecipientField";
 import { TemplatesButton } from "~/components/Templates";
+import { useUIStore } from "~/hooks/useUIStore";
+import { usePrefs } from "~/lib/prefs";
 
 export default function ComposePanel() {
 	const { mailboxId, folder } = useParams<{
@@ -51,6 +53,10 @@ export default function ComposePanel() {
 		attachments,
 	} = useComposeForm(mailboxId, folder);
 	const { dragging, dropProps } = useFileDrop(attachments);
+	// Send & archive (Settings): replies to inbox mail say so on the button.
+	const composeMode = useUIStore((s) => s.composeOptions.mode);
+	const originalFolder = useUIStore((s) => s.composeOptions.originalEmail?.folder_id);
+	const andArchive = usePrefs((p) => p.sendAndArchive) && (composeMode === "reply" || composeMode === "reply-all") && originalFolder === "inbox";
 
 	const fieldRow = (label: string, node: React.ReactNode) => (
 		<Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
@@ -205,7 +211,7 @@ export default function ComposePanel() {
 									startIcon={isSending ? <CircularProgress size={14} color="inherit" /> : <SendIcon />}
 									sx={{ borderRadius: "8px 0 0 8px", fontSize: "0.8125rem !important", px: "12px !important", "& .MuiButton-startIcon": { mr: "8px !important", ml: "-4px !important" } }}
 								>
-									{isSending ? "Sending..." : "Send"}
+									{isSending ? "Sending..." : andArchive ? "Send & archive" : "Send"}
 								</Button>
 								<ScheduleSendButton variant="split" disabled={isSavingDraft || isSending} onSchedule={(at) => handleSend(null, closePanel, at)} />
 							</Box>
