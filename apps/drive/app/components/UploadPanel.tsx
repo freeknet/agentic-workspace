@@ -18,10 +18,13 @@ import { useEffect, useRef, useState } from "react";
 import { fileKind, formatBytes, KIND_STYLE } from "~/lib/format";
 import { cancel, clearFinished, useUploads } from "~/lib/uploads";
 import { useDrive } from "./DriveProvider";
+import { useWakeLock } from "~/shell/device";
 
 /** Bottom-right upload tray, like Drive's. */
 export function UploadPanel() {
 	const uploads = useUploads();
+	// Phones turn the screen off mid-upload and the browser then pauses it: keep it on.
+	useWakeLock(uploads.some((u) => u.state === "uploading" || u.state === "queued"));
 	const drive = useDrive();
 	const [open, setOpen] = useState(true);
 	const wasActive = useRef(false);

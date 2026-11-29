@@ -144,7 +144,9 @@ self.addEventListener("push", (event) => {
 			icon: "/icons/icon-192.png",
 			badge: "/icons/badge-96.png",
 			timestamp: data.timestamp || Date.now(),
-			data: { url: data.url || "/" },
+			// Buttons (Archive, Mark as read): each names the same-origin requests it makes.
+			actions: Array.isArray(data.actions) ? data.actions.filter((a) => a && data.requests?.[a.action]).slice(0, 2) : [],
+			data: { url: data.url || "/", requests: data.requests || {} },
 		}),
 	];
 	if (typeof data.badge === "number" && self.navigator.setAppBadge) {
@@ -156,6 +158,33 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
 	event.notification.close();
 	const target = new URL(event.notification.data?.url || "/", self.location.origin).href;
+	const requests = event.action ? event.notification.data?.requests?.[event.action] : null;
+	if (Array.isArray(requests)) {
+		// A button: do it without opening the app. If that fails (signed out), open the app instead.
+		event.waitUntil(
+			(async () => {
+				try {
+					for (const r of requests) {
+						const url = new URL(r.url, self.location.origin);
+						if (url.origin !== self.location.origin) throw new Error("cross-origin");
+						const res = await fetch(url, {
+							method: r.method || "POST",
+							credentials: "same-origin",
+							redirect: "error",
+							headers: { "content-type": "application/json" },
+							body: r.body === undefined ? undefined : JSON.stringify(r.body),
+						});
+						if (!res.ok) throw new Error(String(res.status));
+					}
+					const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+					for (const w of windows) w.postMessage({ type: "REFRESH" });
+				} catch {
+					await self.clients.openWindow(target);
+				}
+			})(),
+		);
+		return;
+	}
 	event.waitUntil(
 		(async () => {
 			const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });

@@ -31,8 +31,8 @@ import RestoreIcon from "@mui/icons-material/Restore";
 import SearchOffIcon from "@mui/icons-material/SearchOff";
 import StarBorderIcon from "@mui/icons-material/StarBorder";
 import ViewListIcon from "@mui/icons-material/ViewList";
-import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState, type DragEvent, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Link as RouterLink, useMatches, useParams, useSearchParams } from "react-router";
 import { DetailsPanel } from "~/components/DetailsPanel";
 import { ConfirmDialog } from "~/components/dialogs";
@@ -42,6 +42,8 @@ import { api, ApiError, type Item, type Listing } from "~/lib/api";
 import { ActionButton, EmptyState, SelectionBar, ViewHeader, ViewTitle } from "~/shell/View";
 import { matchesType, SuggestedRow, type TypeFilter, TypeFilterChips } from "~/components/Suggested";
 import Skeleton from "@mui/material/Skeleton";
+import { usePullToRefresh } from "~/shell/device";
+import { PullIndicator } from "~/shell/PullIndicator";
 
 const DRAG_TYPE = "application/x-drive-items";
 
@@ -85,6 +87,9 @@ function useMode(): Mode {
 
 export default function View() {
 	const d = useDrive();
+	const scrollRef = useRef<HTMLDivElement>(null);
+	const qc = useQueryClient();
+	const { pull, busy: pulling } = usePullToRefresh(scrollRef, () => qc.invalidateQueries());
 	const mode = useMode();
 	const { folderId = null } = useParams();
 	const [params] = useSearchParams();
@@ -226,7 +231,8 @@ export default function View() {
 				)}
 				{!notFound && <TypeFilterChips items={items} value={typeFilter} onChange={setTypeFilter} />}
 				<Divider sx={{ display: d.view === "grid" ? "none" : "block", opacity: 0 }} />
-				<Box sx={{ flex: 1, minHeight: 0, overflow: "auto", px: { xs: 1, sm: 2 }, display: "flex", flexDirection: "column" }}>
+				<Box ref={scrollRef} sx={{ flex: 1, minHeight: 0, overflow: "auto", px: { xs: 1, sm: 2 }, display: "flex", flexDirection: "column", position: "relative", overscrollBehaviorY: "contain" }}>
+					<PullIndicator pull={pull} busy={pulling} />
 					{query.isLoading ? (
 						<ItemsSkeleton view={d.view} />
 					) : notFound ? (

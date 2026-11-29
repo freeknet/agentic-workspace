@@ -6,6 +6,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, contentUrl, type Item } from "~/lib/api";
+import { formatBytes } from "~/lib/format";
 import { enqueue } from "~/lib/uploads";
 import { ToastCard, ToastStack } from "~/shell/Toast";
 import { ContextMenu, type MenuTarget } from "./ContextMenu";
@@ -21,6 +22,9 @@ type Dialog =
 	| { kind: "preview"; item: Item; siblings: Item[] }
 	| { kind: "purge"; items: Item[] }
 	| null;
+
+/** The share sheet holds files in memory; past this, a link is the way. */
+const MAX_SHARE_BYTES = 100 * 1024 * 1024;
 
 type Toast = { key: number; message: string; severity?: "success" | "error" | "info"; undo?: () => Promise<unknown> };
 
@@ -41,6 +45,10 @@ export interface Drive {
 	refresh: () => void;
 	newFolder: (parentId: string | null) => void;
 	uploadFiles: (parentId: string | null) => void;
+	/** Phones: open the camera and upload the photo or video. */
+	takePhoto: (parentId: string | null) => void;
+	/** Phones: hand the files themselves to another app through the share sheet. */
+	sendCopy: (items: Item[]) => Promise<void>;
 	/** Pick a folder on the computer and upload it with its subfolders. */
 	uploadFolder: (parentId: string | null) => void;
 	/** Upload a folder tree (from the picker or a drop). */
@@ -75,6 +83,7 @@ import { usePrefs } from "~/lib/prefs";
 import { confirmDialog } from "~/lib/confirm";
 import { downloadFolderZip } from "~/lib/folderZip";
 import { fromFolderInput, type PathFile, uploadTree } from "~/lib/folderUpload";
+import { canShare } from "~/shell/device";
 
 const VIEW_KEY = "drive-view";
 const DETAILS_KEY = "drive-details-open";
@@ -125,6 +134,10 @@ export function DriveProvider({ children, navigateTo }: { children: ReactNode; n
 	const fileInput = useRef<HTMLInputElement>(null);
 	const uploadParent = useRef<string | null>(null);
 	const folderInput = useRef<HTMLInputElement>(null);
+	const cameraInput = useRef<HTMLInputElement>(null);
+	// Files fetched for the share sheet: a slow download can outlast the tap's
+	// permission to open it, and the second tap then shares at once.
+	const shareCache = useRef<{ key: string; files: Promise<File[]> } | null>(null);
 
 	const refresh = useCallback(() => void qc.invalidateQueries(), [qc]);
 	const notify = useCallback((message: string, opts: Omit<Toast, "key" | "message"> = {}) => setToast({ key: Date.now(), message, ...opts }), []);
@@ -174,6 +187,41 @@ export function DriveProvider({ children, navigateTo }: { children: ReactNode; n
 			uploadFiles: (parentId) => {
 				uploadParent.current = parentId;
 				fileInput.current?.click();
+			},
+			takePhoto: (parentId) => {
+				uploadParent.current = parentId;
+				cameraInput.current?.click();
+			},
+			sendCopy: async (items) => {
+				const files = items.filter((i) => i.kind === "file");
+				if (!files.length) return;
+				const total = files.reduce((n, i) => n + i.size, 0);
+				if (total > MAX_SHARE_BYTES) return notify(`Too big to send to another app (over ${formatBytes(MAX_SHARE_BYTES)}); use Share for a link`, { severity: "error" });
+				const key = files.map((i) => i.id).join(",");
+				if (shareCache.current?.key !== key) {
+					shareCache.current = {
+						key,
+						files: Promise.all(
+							files.map(async (i) => {
+								const res = await fetch(contentUrl(i.id), { credentials: "same-origin" });
+								if (!res.ok) throw new Error(`Couldn't fetch ${i.name}`);
+								return new File([await res.blob()], i.name, { type: i.mime || "application/octet-stream" });
+							}),
+						),
+					};
+				}
+				try {
+					const ready = await shareCache.current.files;
+					if (!canShare({ files: ready })) return notify("This browser can't send these files to other apps", { severity: "error" });
+					await navigator.share({ files: ready, title: ready.length === 1 ? ready[0].name : `${ready.length} files` });
+					shareCache.current = null;
+				} catch (e) {
+					const name = (e as DOMException)?.name;
+					if (name === "AbortError") return;
+					if (name === "NotAllowedError") return notify("Ready to send: tap Send a copy again", { severity: "info" });
+					shareCache.current = null;
+					notify(errorText(e), { severity: "error" });
+				}
 			},
 			uploadFolder: (parentId) => {
 				uploadParent.current = parentId;
@@ -284,6 +332,18 @@ export function DriveProvider({ children, navigateTo }: { children: ReactNode; n
 				type="file"
 				multiple
 				hidden
+				onChange={(e) => {
+					if (e.target.files?.length) enqueue(e.target.files, uploadParent.current);
+					e.target.value = "";
+				}}
+			/>
+			<input
+				ref={cameraInput}
+				type="file"
+				hidden
+				accept="image/*,video/*"
+				// Straight to the back camera on phones; a file picker elsewhere.
+				capture="environment"
 				onChange={(e) => {
 					if (e.target.files?.length) enqueue(e.target.files, uploadParent.current);
 					e.target.value = "";

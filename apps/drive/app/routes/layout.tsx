@@ -43,6 +43,8 @@ import ButtonBase from "@mui/material/ButtonBase";
 import { StorageDialog } from "~/components/StorageDialog";
 import { entriesFromDrop, readEntries, uploadTree } from "~/lib/folderUpload";
 import DriveFolderUploadOutlinedIcon from "@mui/icons-material/DriveFolderUploadOutlined";
+import PhotoCameraOutlinedIcon from "@mui/icons-material/PhotoCameraOutlined";
+import useMediaQuery from "@mui/material/useMediaQuery";
 
 
 /** The folder new items go into, or undefined where nothing can be created (Recent, Trash…). */
@@ -90,6 +92,7 @@ function StorageMeter() {
 
 function NewMenu({ anchor, onClose, parentId }: { anchor: HTMLElement | null; onClose: () => void; parentId: string | null }) {
 	const d = useDrive();
+	const touch = useMediaQuery("(pointer: coarse)");
 	return (
 		<Menu open={!!anchor} anchorEl={anchor} onClose={onClose} slotProps={{ paper: { sx: { minWidth: 240 } }, list: { dense: true } }}>
 			<MenuItem
@@ -134,6 +137,19 @@ function NewMenu({ anchor, onClose, parentId }: { anchor: HTMLElement | null; on
 					Alt+I
 				</Typography>
 			</MenuItem>
+			{touch && (
+				<MenuItem
+					onClick={() => {
+						onClose();
+						d.takePhoto(parentId);
+					}}
+				>
+					<ListItemIcon>
+						<PhotoCameraOutlinedIcon fontSize="small" />
+					</ListItemIcon>
+					<ListItemText>Take a photo or video</ListItemText>
+				</MenuItem>
+			)}
 		</Menu>
 	);
 }
@@ -187,6 +203,14 @@ function NewSpeedDial({ parentId }: { parentId: string | null }) {
 				onClick={() => {
 					setOpen(false);
 					d.uploadFolder(parentId);
+				}}
+			/>
+			<SpeedDialAction
+				icon={<PhotoCameraOutlinedIcon sx={{ color: "#ea4335" }} />}
+				slotProps={{ tooltip: { open: true, title: "Take a photo" } }}
+				onClick={() => {
+					setOpen(false);
+					d.takePhoto(parentId);
 				}}
 			/>
 		</SpeedDial>

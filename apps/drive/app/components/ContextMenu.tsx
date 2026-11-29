@@ -25,6 +25,8 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { FOLDER_COLORS } from "~/lib/format";
 import DriveFolderUploadOutlinedIcon from "@mui/icons-material/DriveFolderUploadOutlined";
+import ShareOutlinedIcon from "@mui/icons-material/ShareOutlined";
+import { canShare } from "~/shell/device";
 
 export type MenuTarget =
 	| { kind: "items"; items: Item[]; siblings: Item[]; trash?: boolean }
@@ -73,6 +75,10 @@ export function ContextMenu({ x, y, target, onClose }: { x: number; y: number; t
 			one?.kind === "file" && <Divider key="d1" />,
 			one?.kind === "file" && <MenuEntry key="link" icon={<LinkIcon fontSize="small" />} label="Copy link" onClick={run(() => d.copyLink(one))} />,
 			one?.kind === "file" && <MenuEntry key="share" icon={<PersonAddAltOutlinedIcon fontSize="small" />} label="Share" onClick={run(() => d.share(one))} />,
+			// Phones: the file itself to WhatsApp, Messages, Photos… (the system share sheet).
+			hasFiles && items.every((i) => i.kind === "file") && canShare() && (
+				<MenuEntry key="send-copy" icon={<ShareOutlinedIcon fontSize="small" />} label="Send a copy" onClick={run(() => void d.sendCopy(items))} />
+			),
 			folders.length > 0 && folders.length === items.length && <Divider key="dc" />,
 			folders.length > 0 && folders.length === items.length && (
 				<Box key="color" role="group" aria-label="Folder colour" sx={{ px: 2, py: 1, maxWidth: 260 }}>
