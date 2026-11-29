@@ -13,6 +13,8 @@ const PATTERNS = { tick: 8, select: 15, success: [10, 40, 10], warn: [30, 60, 30
 export function haptic(kind: keyof typeof PATTERNS = "tick") {
 	if (typeof navigator === "undefined" || !("vibrate" in navigator)) return;
 	if (!window.matchMedia?.("(pointer: coarse)").matches) return;
+	// Browsers refuse (and log) a buzz before the page has been touched.
+	if ((navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive === false) return;
 	try {
 		navigator.vibrate(PATTERNS[kind] as number | number[]);
 	} catch {
@@ -170,4 +172,96 @@ export function usePullToRefresh(ref: RefObject<HTMLElement | null>, onRefresh: 
 	}, [el]);
 
 	return { pull, busy };
+}
+
+// ── Touch helpers ───────────────────────────────────────────────────────────
+
+let lastPointer = "mouse";
+if (typeof window !== "undefined") {
+	window.addEventListener("pointerdown", (e) => (lastPointer = e.pointerType), { capture: true, passive: true });
+}
+
+/** How the last press was made ("touch", "mouse", "pen"): tells a long-press from a right-click. */
+export const lastPointerType = () => lastPointer;
+
+/** Something under the finger that scrolls sideways (a wide table, a code block) keeps the swipe. */
+function scrollsSideways(target: EventTarget | null, root: HTMLElement) {
+	for (let el = target as HTMLElement | null; el && el !== root; el = el.parentElement) {
+		if (el.matches?.("input, textarea, select, [contenteditable=''], [contenteditable='true'], video, audio")) return true;
+		if (el.scrollWidth > el.clientWidth + 2) {
+			const o = getComputedStyle(el).overflowX;
+			if (o === "auto" || o === "scroll") return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * Swipe sideways to go to the next or previous thing (a conversation, a file),
+ * as in the phone apps. Touch only; ignored while zoomed in, with two fingers,
+ * or when the drag starts up or down. Put `ref` on the element; `dx` is how
+ * far it's dragged, for a follow-the-finger offset. (A callback ref, so it
+ * works inside dialogs and portals that mount late.)
+ */
+export function useSwipeNav(handlers: { onLeft?: (() => void) | null; onRight?: (() => void) | null }) {
+	const [dx, setDx] = useState(0);
+	const h = useRef(handlers);
+	h.current = handlers;
+	const [el, setEl] = useState<HTMLElement | null>(null);
+
+	useEffect(() => {
+		if (!el) return;
+		let s: { x: number; y: number; axis: "x" | "y" | null; t: number } | null = null;
+		let cur = 0;
+		const zoomed = () => (window.visualViewport?.scale ?? 1) > 1.01;
+		const onStart = (e: TouchEvent) => {
+			s = null;
+			if (e.touches.length !== 1 || zoomed() || scrollsSideways(e.target, el)) return;
+			s = { x: e.touches[0].clientX, y: e.touches[0].clientY, axis: null, t: Date.now() };
+		};
+		const onMove = (e: TouchEvent) => {
+			if (!s) return;
+			if (e.touches.length !== 1) {
+				s = null;
+				cur = 0;
+				return setDx(0);
+			}
+			const mx = e.touches[0].clientX - s.x;
+			const my = e.touches[0].clientY - s.y;
+			if (!s.axis) {
+				if (Math.abs(mx) < 12 && Math.abs(my) < 12) return;
+				s.axis = Math.abs(mx) > Math.abs(my) * 1.5 ? "x" : "y";
+			}
+			if (s.axis !== "x") return;
+			const can = mx < 0 ? h.current.onLeft : h.current.onRight;
+			// Nothing that way: it only gives a little.
+			cur = can ? mx : Math.sign(mx) * Math.min(Math.abs(mx) * 0.2, 24);
+			setDx(cur);
+		};
+		const onEnd = () => {
+			if (!s) return;
+			const fast = Date.now() - s.t < 300 && Math.abs(cur) > 40;
+			const far = Math.abs(cur) > Math.min(110, el.clientWidth * 0.28);
+			const go = s.axis === "x" && (fast || far) ? (cur < 0 ? h.current.onLeft : h.current.onRight) : null;
+			s = null;
+			cur = 0;
+			setDx(0);
+			if (go) {
+				haptic("tick");
+				go();
+			}
+		};
+		el.addEventListener("touchstart", onStart, { passive: true });
+		el.addEventListener("touchmove", onMove, { passive: true });
+		el.addEventListener("touchend", onEnd);
+		el.addEventListener("touchcancel", onEnd);
+		return () => {
+			el.removeEventListener("touchstart", onStart);
+			el.removeEventListener("touchmove", onMove);
+			el.removeEventListener("touchend", onEnd);
+			el.removeEventListener("touchcancel", onEnd);
+		};
+	}, [el]);
+
+	return { dx, ref: setEl as (node: HTMLElement | null) => void };
 }

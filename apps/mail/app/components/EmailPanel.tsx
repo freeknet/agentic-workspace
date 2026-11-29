@@ -9,7 +9,7 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
 import Skeleton from "@mui/material/Skeleton";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { Folders } from "shared/folders";
 import EmailPanelDialogs from "~/components/email-panel/EmailPanelDialogs";
@@ -33,6 +33,8 @@ import { useSnoozeActions } from "~/components/SnoozeMenu";
 import { printConversation } from "~/lib/print";
 import { share } from "~/shell/device";
 import { isHtmlBody } from "~/lib/plainText";
+import { haptic, useSwipeNav } from "~/shell/device";
+import { neighbours, useListNav } from "~/lib/listNav";
 
 function EmailPanelSkeleton() {
 	return (
@@ -86,6 +88,29 @@ export default function EmailPanel({ emailId }: { emailId: string }) {
 	const [previewImage, setPreviewImage] = useState<{ url: string; filename: string } | null>(null);
 	const isDraftFolder = folder === Folders.DRAFT;
 	const confirmBeforeDelete = usePrefs((p) => p.confirmBeforeDelete);
+
+	// Phones: swipe left for the older conversation, right for the newer one (Gmail's app).
+	const nav = useListNav();
+	const pos = neighbours(nav, emailId);
+	const [enter, setEnter] = useState<"left" | "right" | null>(null);
+	const goOlder = pos?.older ? () => (setEnter("left"), nav?.open(pos.older!)) : null;
+	const goNewer = pos?.newer ? () => (setEnter("right"), nav?.open(pos.newer!)) : null;
+	const { dx: swipeDx, ref: threadRef } = useSwipeNav({ onLeft: goOlder, onRight: goNewer });
+	// Swipes on a message body come from its sandboxed frame.
+	const swipeFns = useRef({ goOlder, goNewer });
+	swipeFns.current = { goOlder, goNewer };
+	useEffect(() => {
+		const onSwipe = (e: Event) => {
+			const dir = (e as CustomEvent<string>).detail;
+			const go = dir === "left" ? swipeFns.current.goOlder : dir === "right" ? swipeFns.current.goNewer : null;
+			if (go) {
+				haptic("tick");
+				go();
+			}
+		};
+		window.addEventListener("mail:swipe", onSwipe);
+		return () => window.removeEventListener("mail:swipe", onSwipe);
+	}, []);
 
 	const threadReplies = useMemo(() => {
 		if (!threadRepliesRaw || !email) return [];
@@ -396,7 +421,25 @@ export default function EmailPanel({ emailId }: { emailId: string }) {
 				<ScheduledBanner key={m.id} mailboxId={mailboxId} emailId={m.id} />
 			))}
 
-			<Box sx={{ flex: 1, overflowY: "auto", pb: 3, containerType: "inline-size", containerName: "thread" }}>
+			<Box
+				ref={threadRef}
+				key={email.id}
+				onAnimationEnd={() => setEnter(null)}
+				sx={{
+					flex: 1,
+					overflowY: "auto",
+					overflowX: "hidden",
+					pb: 3,
+					containerType: "inline-size",
+					containerName: "thread",
+					transform: swipeDx ? `translateX(${swipeDx * 0.5}px)` : undefined,
+					opacity: swipeDx ? 1 - Math.min(Math.abs(swipeDx) / 600, 0.4) : undefined,
+					transition: swipeDx ? "none" : "transform .2s ease, opacity .2s ease",
+					animation: enter ? `${enter === "left" ? "mailFromRight" : "mailFromLeft"} .22s ease-out` : undefined,
+					"@keyframes mailFromRight": { from: { transform: "translateX(40%)", opacity: 0 }, to: { transform: "none", opacity: 1 } },
+					"@keyframes mailFromLeft": { from: { transform: "translateX(-40%)", opacity: 0 }, to: { transform: "none", opacity: 1 } },
+				}}
+			>
 				{visibleMessages.map((item) =>
 					item.kind === "fold" ? (
 						<OlderMessagesFold key="fold" count={item.count} onClick={() => setShowAllMessages(true)} />

@@ -25,11 +25,16 @@ import api, { type DriveItem } from "~/services/api";
 import LinearProgress from "@mui/material/LinearProgress";
 import IconButton from "@mui/material/IconButton";
 import CloseIcon from "@mui/icons-material/Close";
+import PhotoCameraOutlinedIcon from "@mui/icons-material/PhotoCameraOutlined";
+import Tooltip from "@mui/material/Tooltip";
+import useMediaQuery from "@mui/material/useMediaQuery";
 
 type Attachments = ReturnType<typeof useComposeAttachments>;
 
 export function AttachButton({ attachments, disabled }: { attachments: Attachments; disabled?: boolean }) {
 	const input = useRef<HTMLInputElement>(null);
+	const camera = useRef<HTMLInputElement>(null);
+	const touch = useMediaQuery("(pointer: coarse)");
 	return (
 		<>
 			<input
@@ -51,6 +56,29 @@ export function AttachButton({ attachments, disabled }: { attachments: Attachmen
 			>
 				Attach
 			</Button>
+			{touch && (
+				<>
+					{/* Phones: straight to the camera, as in Gmail's app. */}
+					<input
+						ref={camera}
+						type="file"
+						hidden
+						accept="image/*,video/*"
+						capture="environment"
+						onChange={(e) => {
+							if (e.target.files?.length) attachments.addFiles(e.target.files);
+							e.target.value = "";
+						}}
+					/>
+					<Tooltip title="Take a photo">
+						<span>
+							<IconButton size="small" aria-label="Take a photo" disabled={disabled} onClick={() => camera.current?.click()}>
+								<PhotoCameraOutlinedIcon fontSize="small" />
+							</IconButton>
+						</span>
+					</Tooltip>
+				</>
+			)}
 		</>
 	);
 }
