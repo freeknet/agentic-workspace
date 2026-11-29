@@ -2,7 +2,7 @@
 // Licensed under the Apache 2.0 license found in the LICENSE file or at:
 //     https://opensource.org/licenses/Apache-2.0
 
-import type { Contact, ContactGroup, ContactPatch, Email, Folder, Label, Mailbox, QueuedSend } from "~/types";
+import type { Contact, ContactGroup, ContactPatch, Email, Folder, Followup, Label, Mailbox, QueuedSend } from "~/types";
 import { canQueue, queueChange } from "~/lib/offline";
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -281,6 +281,11 @@ const api = {
 		put<Folder>(`/api/v1/mailboxes/${mailboxId}/folders/${id}`, { name }),
 	deleteFolder: (mailboxId: string, id: string) =>
 		del<void>(`/api/v1/mailboxes/${mailboxId}/folders/${id}`),
+
+	// Follow-up reminders
+	listFollowups: (mailboxId: string) => get<Followup[]>(`/api/v1/mailboxes/${mailboxId}/followups`),
+	setFollowup: (mailboxId: string, emailId: string, at: string) => post<{ due_at: number }>(`/api/v1/mailboxes/${mailboxId}/emails/${emailId}/followup`, { at }),
+	clearFollowup: (mailboxId: string, emailId: string) => del<void>(`/api/v1/mailboxes/${mailboxId}/emails/${emailId}/followup`),
 
 	// AI help
 	summarize: (mailboxId: string, emailId: string) => post<{ summary: string[] }>(`/api/v1/mailboxes/${mailboxId}/emails/${emailId}/summary`),

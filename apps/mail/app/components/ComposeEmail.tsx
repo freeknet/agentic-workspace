@@ -23,6 +23,7 @@ import { RecipientField } from "~/components/RecipientField";
 import { TemplatesButton } from "~/components/Templates";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import type { Theme } from "@mui/material/styles";
+import { FollowupButton } from "~/components/FollowUps";
 
 export default function ComposeEmail() {
 	const { mailboxId, folder } = useParams<{
@@ -52,6 +53,8 @@ export default function ComposeEmail() {
 		handleSaveDraft,
 		handleSend,
 		attachments,
+		followupDays,
+		setFollowupDays,
 	} = useComposeForm(mailboxId, folder);
 	const { dragging, dropProps } = useFileDrop(attachments);
 	const discard = () => {
@@ -123,6 +126,7 @@ export default function ComposeEmail() {
 							<AttachButton attachments={attachments} disabled={isSending} />
 							<FromDriveButton attachments={attachments} disabled={isSending} />
 							<TemplatesButton mailboxId={mailboxId} subject={subject} setSubject={setSubject} body={body} setBody={setBody} disabled={isSending} />
+							<FollowupButton value={followupDays} onChange={setFollowupDays} disabled={isSending} />
 							<Button
 								type="button"
 								variant="outlined"

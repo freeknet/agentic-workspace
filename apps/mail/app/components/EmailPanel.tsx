@@ -37,6 +37,7 @@ import { haptic, useSwipeNav } from "~/shell/device";
 import { neighbours, useListNav } from "~/lib/listNav";
 import { LabelMenu, useLabelActions, useLabels } from "~/components/Labels";
 import { SmartReplies, SummaryCard } from "~/components/email-panel/AiAssist";
+import { FollowupBanner } from "~/components/FollowUps";
 
 function EmailPanelSkeleton() {
 	return (
@@ -458,6 +459,9 @@ export default function EmailPanel({ emailId }: { emailId: string }) {
 					"@keyframes mailFromLeft": { from: { transform: "translateX(-40%)", opacity: 0 }, to: { transform: "none", opacity: 1 } },
 				}}
 			>
+				{mailboxId && !isDraftFolder && (
+					<FollowupBanner mailboxId={mailboxId} emailId={sentMessages.at(-1)?.id ?? email.id} threadId={email.thread_id || email.id} canSet={lastIsMine} />
+				)}
 				{/* Scrolls with the messages, so on a phone it doesn't hold the screen. */}
 				{mailboxId && worthSummary && (
 					<Box sx={{ px: { xs: 2, md: 3.5 } }}>

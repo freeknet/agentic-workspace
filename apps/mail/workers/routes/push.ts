@@ -57,6 +57,33 @@ export function senderLabel(sender: string): string {
 	return m[1].trim() || m[2].trim();
 }
 
+/** "No reply from Dana: follow up?" when a reminder comes due. Never throws. */
+export async function notifyFollowup(
+	env: Env,
+	stub: DurableObjectStub<MailboxDO>,
+	mailboxId: string,
+	f: { emailId: string; recipient: string; subject: string },
+) {
+	try {
+		const keys = await vapid(env);
+		if (!keys) return;
+		const subs = await stub.listPushSubscriptions();
+		if (!subs.length) return;
+		const who = senderLabel(f.recipient.split(",")[0] ?? "") || "them";
+		const payload = {
+			title: `No reply from ${who}`,
+			body: `Follow up? ${f.subject || "(no subject)"}`,
+			tag: `followup-${f.emailId}`,
+			url: `/mailbox/${encodeURIComponent(mailboxId)}/emails/inbox?open=${encodeURIComponent(f.emailId)}`,
+			timestamp: Date.now(),
+		};
+		const results = await Promise.all(subs.map((s) => sendPush(s, payload, keys, `mailto:${mailboxId}`).catch(() => "failed" as const)));
+		await Promise.all(subs.map((s, i) => (results[i] === "gone" ? stub.deletePushSubscription(s.endpoint) : null)));
+	} catch (e) {
+		console.error("Follow-up notification failed:", (e as Error).message);
+	}
+}
+
 /** Tells every subscribed browser about a new inbox message. Never throws. */
 export async function notifyNewMail(
 	env: Env,

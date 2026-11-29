@@ -352,6 +352,24 @@ app.get("/api/v1/mailboxes/:mailboxId/emails/:id", async (c: AppContext) => {
 	});
 });
 
+// -- Follow-up reminders ---------------------------------------------
+
+const FollowupBody = z.object({ at: z.iso.datetime({ offset: true }) });
+
+app.post("/api/v1/mailboxes/:mailboxId/emails/:id/followup", async (c: AppContext) => {
+	const { at } = FollowupBody.parse(await c.req.json());
+	const due = Date.parse(at);
+	if (due < Date.now() - 60_000 || due > Date.now() + 366 * 86_400_000) return c.json({ error: "Pick a time within the next year" }, 400);
+	const ok = await c.var.mailboxStub.setFollowup(c.req.param("id")!, due, c.req.param("mailboxId")!);
+	return ok ? c.json({ status: "set", due_at: due }) : c.json({ error: "Email not found" }, 404);
+});
+
+app.delete("/api/v1/mailboxes/:mailboxId/emails/:id/followup", async (c: AppContext) =>
+	(await c.var.mailboxStub.clearFollowup(c.req.param("id")!)) ? c.body(null, 204) : c.json({ error: "No reminder on this conversation" }, 404),
+);
+
+app.get("/api/v1/mailboxes/:mailboxId/followups", async (c: AppContext) => c.json(await c.var.mailboxStub.listFollowups()));
+
 // -- AI help: summary and smart replies ------------------------------
 
 async function assist(c: AppContext, kind: "summary" | "replies") {

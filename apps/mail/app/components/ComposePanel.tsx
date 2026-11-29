@@ -22,6 +22,7 @@ import { RecipientField } from "~/components/RecipientField";
 import { TemplatesButton } from "~/components/Templates";
 import { useUIStore } from "~/hooks/useUIStore";
 import { usePrefs } from "~/lib/prefs";
+import { FollowupButton } from "~/components/FollowUps";
 
 export default function ComposePanel() {
 	const { mailboxId, folder } = useParams<{
@@ -51,6 +52,8 @@ export default function ComposePanel() {
 		discardCompose,
 		closePanel,
 		attachments,
+		followupDays,
+		setFollowupDays,
 	} = useComposeForm(mailboxId, folder);
 	const { dragging, dropProps } = useFileDrop(attachments);
 	// Send & archive (Settings): replies to inbox mail say so on the button.
@@ -191,6 +194,7 @@ export default function ComposePanel() {
 							<AttachButton attachments={attachments} disabled={isSending} />
 							<FromDriveButton attachments={attachments} disabled={isSending} />
 							<TemplatesButton mailboxId={mailboxId} subject={subject} setSubject={setSubject} body={body} setBody={setBody} disabled={isSending} />
+							<FollowupButton value={followupDays} onChange={setFollowupDays} disabled={isSending} />
 							<Button
 								type="button"
 								variant="outlined"

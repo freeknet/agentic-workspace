@@ -80,6 +80,7 @@ import LabelOutlinedIcon from "@mui/icons-material/LabelOutlined";
 import LabelOffOutlinedIcon from "@mui/icons-material/LabelOffOutlined";
 import { LabelChip, LabelMenu, labelColor, useLabelActions, useLabels } from "~/components/Labels";
 import CloudOffOutlinedIcon from "@mui/icons-material/CloudOffOutlined";
+import { FollowupSection } from "~/components/FollowUps";
 
 const FOLDER_EMPTY_STATES: Record<
 	string,
@@ -1169,6 +1170,7 @@ export default function EmailListRoute() {
 				}}
 			>
 				<PullIndicator pull={pull} busy={pulling} />
+				{folder === Folders.INBOX && mailboxId && <FollowupSection mailboxId={mailboxId} onOpen={(id) => selectEmail(id)} />}
 				{noDataYet && fetchStatus === "paused" ? (
 					// Offline, and this folder was never opened here: nothing saved to show.
 					<Box sx={{ py: 8 }}>

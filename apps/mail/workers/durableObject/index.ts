@@ -9,7 +9,7 @@ import type { SQL } from "drizzle-orm";
 import * as schema from "../db/schema";
 import { Folders } from "../../shared/folders";
 import { applyFilters, type MailFilter, matchesFilter } from "../../shared/filters";
-import { notifyNewMail } from "../routes/push";
+import { notifyFollowup, notifyNewMail } from "../routes/push";
 import type { Env } from "../types";
 import { applyMigrations, mailboxMigrations } from "./migrations";
 import { Outbox, type OutboxPayload, type WebhookEvent } from "./outbox";
@@ -1004,8 +1004,66 @@ export class MailboxDO extends DurableObject<Env> {
 	}
 
 	/** The earliest thing the alarm has to do: a queued send or a snooze ending. */
+	// ── Follow-up reminders ────────────────────────────────────────
+
+	/** Remind about this conversation if nobody replies by `dueAt` (ms). */
+	async setFollowup(emailId: string, dueAt: number, mailboxId?: string): Promise<boolean> {
+		const row = ([...this.ctx.storage.sql.exec("SELECT id, COALESCE(thread_id, id) AS thread FROM emails WHERE id = ?1", emailId)] as Array<{ id: string; thread: string }>)[0];
+		if (!row) return false;
+		if (mailboxId) await this.ctx.storage.put("mailbox_id", mailboxId);
+		this.ctx.storage.sql.exec(
+			"INSERT OR REPLACE INTO followups (thread_id, email_id, due_at, created_at, notified) VALUES (?1, ?2, ?3, ?4, 0)",
+			row.thread,
+			row.id,
+			dueAt,
+			Date.now(),
+		);
+		await this.armAlarm();
+		return true;
+	}
+
+	/** Cancels the reminder on this message's conversation. */
+	async clearFollowup(emailId: string): Promise<boolean> {
+		const row = ([...this.ctx.storage.sql.exec("SELECT COALESCE(thread_id, id) AS thread FROM emails WHERE id = ?1", emailId)] as Array<{ thread: string }>)[0];
+		const thread = row?.thread ?? emailId;
+		const had = [...this.ctx.storage.sql.exec("SELECT 1 FROM followups WHERE thread_id = ?1", thread)].length > 0;
+		this.ctx.storage.sql.exec("DELETE FROM followups WHERE thread_id = ?1", thread);
+		return had;
+	}
+
+	/** Reminders, soonest first, with what was sent; `due` once the time has passed. */
+	async listFollowups() {
+		const now = Date.now();
+		const rows = [
+			...this.ctx.storage.sql.exec(
+				`SELECT f.thread_id, f.email_id, f.due_at, f.created_at, e.subject, e.recipient, e.date
+				 FROM followups f JOIN emails e ON e.id = f.email_id
+				 ORDER BY f.due_at`,
+			),
+		] as Array<{ thread_id: string; email_id: string; due_at: number; created_at: number; subject: string; recipient: string; date: string }>;
+		return rows.map((r) => ({ ...r, due: r.due_at <= now }));
+	}
+
+	#nextFollowupAt(): number | null {
+		const row = ([...this.ctx.storage.sql.exec("SELECT MIN(due_at) AS t FROM followups WHERE notified = 0")] as Array<{ t: number | null }>)[0];
+		return row?.t ?? null;
+	}
+
+	/** Reminders that just came due (marked, so each notifies once). */
+	#dueFollowups(now: number) {
+		const due = [
+			...this.ctx.storage.sql.exec(
+				`SELECT f.thread_id, f.email_id, e.subject, e.recipient FROM followups f JOIN emails e ON e.id = f.email_id
+				 WHERE f.notified = 0 AND f.due_at <= ?1`,
+				now,
+			),
+		] as Array<{ thread_id: string; email_id: string; subject: string; recipient: string }>;
+		for (const d of due) this.ctx.storage.sql.exec("UPDATE followups SET notified = 1 WHERE thread_id = ?1", d.thread_id);
+		return due;
+	}
+
 	#nextWake(): number | null {
-		const times = [this.outbox.nextWakeAt(), this.#nextSnoozeAt()].filter((t): t is number => t !== null);
+		const times = [this.outbox.nextWakeAt(), this.#nextSnoozeAt(), this.#nextFollowupAt()].filter((t): t is number => t !== null);
 		return times.length ? Math.min(...times) : null;
 	}
 
@@ -1210,6 +1268,9 @@ export class MailboxDO extends DurableObject<Env> {
 			raw_headers: p.rawHeaders,
 			raw_key: input.key,
 		}, p.attachments);
+		if (p.sender && p.sender.toLowerCase() !== input.envelopeTo.toLowerCase()) {
+			this.ctx.storage.sql.exec("DELETE FROM followups WHERE thread_id = ?1", threadId);
+		}
 		for (const l of filtered.labels) {
 			if (this.#labelExists(l)) this.ctx.storage.sql.exec("INSERT OR IGNORE INTO email_labels (email_id, label_id) VALUES (?1, ?2)", input.id, l);
 		}
@@ -1632,11 +1693,13 @@ export class MailboxDO extends DurableObject<Env> {
 			this.db.update(schema.emails).set({ delivery_status: status }).where(eq(schema.emails.id, id)).run();
 		});
 		const woken = this.#wakeSnoozed(now);
-		// Snoozed mail that comes back notifies like new mail (a few at most).
-		const mailboxId = woken.length ? await this.ctx.storage.get<string>("mailbox_id") : undefined;
+		const followups = this.#dueFollowups(now);
+		// Snoozed mail that comes back notifies like new mail (a few at most); due reminders say so.
+		const mailboxId = woken.length || followups.length ? await this.ctx.storage.get<string>("mailbox_id") : undefined;
 		if (mailboxId) {
 			const self = this as unknown as DurableObjectStub<MailboxDO>;
 			for (const w of woken.slice(0, 3)) await notifyNewMail(this.env, self, mailboxId, { emailId: w.id, sender: w.sender, subject: w.subject });
+			for (const f of followups.slice(0, 3)) await notifyFollowup(this.env, self, mailboxId, { emailId: f.email_id, recipient: f.recipient, subject: f.subject });
 		}
 		const next = this.#nextWake();
 		if (next !== null) await this.ctx.storage.setAlarm(Math.max(next, Date.now() + 1000));

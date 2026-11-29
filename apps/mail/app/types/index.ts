@@ -64,6 +64,19 @@ export interface ContactPatch {
 	starred?: boolean;
 }
 
+/** A follow-up reminder on a conversation. */
+export interface Followup {
+	thread_id: string;
+	email_id: string;
+	due_at: number;
+	created_at: number;
+	subject: string;
+	recipient: string;
+	/** When the reminded message was sent. */
+	date: string;
+	due: boolean;
+}
+
 export interface ContactGroup {
 	id: string;
 	name: string;

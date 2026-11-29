@@ -366,4 +366,17 @@ export const mailboxMigrations: Migration[] = [
             );
         `),
 	},
+	{
+		// Follow-up reminders: "remind me if there's no reply by …", one per conversation.
+		name: "20_followups",
+		sql: txn(`
+            CREATE TABLE IF NOT EXISTS followups (
+                thread_id TEXT PRIMARY KEY,
+                email_id TEXT NOT NULL,
+                due_at INTEGER NOT NULL,
+                created_at INTEGER NOT NULL,
+                notified INTEGER NOT NULL DEFAULT 0
+            );
+        `),
+	},
 ];

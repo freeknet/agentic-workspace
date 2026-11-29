@@ -27,6 +27,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { usePrefs } from "~/lib/prefs";
 import { Folders } from "shared/folders";
 import api from "~/services/api";
+import { followupTime } from "~/components/FollowUps";
 
 function appendUniqueAddress(
 	addresses: string[],
@@ -213,6 +214,8 @@ export function useComposeForm(mailboxId?: string, _folder?: string) {
 	const [error, setError] = useState<string | null>(null);
 	const [isSavingDraft, setIsSavingDraft] = useState(false);
 	const [isSending, setIsSending] = useState(false);
+	/** "Remind me if no reply" in this many days (null: off). */
+	const [followupDays, setFollowupDays] = useState<number | null>(null);
 	const lastInitializedOptionsRef = useRef<typeof composeOptions | null>(null);
 	const isDraftEdit = !!composeOptions.draftEmail;
 
@@ -341,6 +344,14 @@ export function useComposeForm(mailboxId?: string, _folder?: string) {
 			else if (mode === "forward" && originalId) result = await forwardMutation.mutateAsync({ mailboxId, emailId: originalId, email: payload });
 			else result = await sendEmailMutation.mutateAsync({ mailboxId, email: payload });
 			notifyQueued(mailboxId, result);
+			if (followupDays && result?.id) {
+				// Counted from when it goes out (a scheduled send) at 9am.
+				void api.setFollowup(mailboxId, result.id, followupTime(followupDays, sendAt ?? new Date()).toISOString()).then(
+					() => qc.invalidateQueries({ queryKey: ["followups", mailboxId] }),
+					() => toastManager.add({ title: "Sent, but the reminder couldn't be set", variant: "error" }),
+				);
+				setFollowupDays(null);
+			}
 			resetAttachments();
 			onClose();
 			// Send & archive: a reply to an inbox conversation takes it out of the inbox.
@@ -361,7 +372,7 @@ export function useComposeForm(mailboxId?: string, _folder?: string) {
 		closeCompose();
 	};
 
-	return { attachments, discardCompose, to, setTo, cc, setCc, bcc, setBcc, showCcBcc, setShowCcBcc, subject, setSubject, body, setBody, error, setError, isSavingDraft, isSending, formTitle, handleSaveDraft, handleSend, closeCompose, closePanel };
+	return { followupDays, setFollowupDays, attachments, discardCompose, to, setTo, cc, setCc, bcc, setBcc, showCcBcc, setShowCcBcc, subject, setSubject, body, setBody, error, setError, isSavingDraft, isSending, formTitle, handleSaveDraft, handleSend, closeCompose, closePanel };
 }
 
 /** Move every inbox message of the conversation to Archive (Send & archive). */
