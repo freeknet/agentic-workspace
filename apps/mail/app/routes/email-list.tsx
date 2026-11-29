@@ -73,6 +73,8 @@ import ScheduleSendOutlinedIcon from "@mui/icons-material/ScheduleSendOutlined";
 import CancelScheduleSendOutlinedIcon from "@mui/icons-material/CancelScheduleSendOutlined";
 import { setListNav } from "~/lib/listNav";
 import type { SwipeAction } from "~/components/SwipeRow";
+import { haptic, usePullToRefresh } from "~/shell/device";
+import { PullIndicator } from "~/shell/PullIndicator";
 
 const FOLDER_EMPTY_STATES: Record<
 	string,
@@ -224,6 +226,8 @@ export default function EmailListRoute() {
 	const [selected, setSelected] = useState<Set<string>>(new Set());
 	const viewKey = `mail-list:${mailboxId}:${folder}:${page}`;
 	const listRef = useRef<HTMLDivElement>(null);
+	// Touch long-press selects a row (as in Gmail's app); a mouse right-click opens the menu.
+	const lastPointer = useRef("mouse");
 	const [bulkBusy, setBulkBusy] = useState(false);
 
 	const pageSize = usePrefs((p) => p.pageSize);
@@ -347,6 +351,11 @@ export default function EmailListRoute() {
 		queryClient.invalidateQueries({ queryKey: ["emails", mailboxId] });
 		queryClient.invalidateQueries({ queryKey: queryKeys.folders.list(mailboxId) });
 	};
+	const { pull, busy: pulling } = usePullToRefresh(listRef, () =>
+		mailboxId
+			? Promise.all([queryClient.refetchQueries({ queryKey: ["emails", mailboxId] }), queryClient.refetchQueries({ queryKey: queryKeys.folders.list(mailboxId) })])
+			: undefined,
+	);
 
 	// ── selection ────────────────────────────────────────────────────
 	const setSelection = (ids: string[]) => setSelected(new Set(ids));
@@ -1092,7 +1101,7 @@ export default function EmailListRoute() {
 			{/* Email rows */}
 			<Box
 				ref={listRef}
-				sx={{ flex: 1, overflowY: "auto", containerType: "inline-size", containerName: "list" }}
+				sx={{ flex: 1, overflowY: "auto", containerType: "inline-size", containerName: "list", position: "relative", overscrollBehaviorY: "contain" }}
 				onScroll={(e) => {
 					const top = (e.currentTarget as HTMLElement).scrollTop;
 					setScrolled(top > 24);
@@ -1103,6 +1112,7 @@ export default function EmailListRoute() {
 					setMenu({ x: e.clientX, y: e.clientY, email: null });
 				}}
 			>
+				<PullIndicator pull={pull} busy={pulling} />
 				{isRefreshing && emails.length === 0 ? (
 					<EmailListSkeleton />
 				) : emails.length > 0 ? (
@@ -1151,7 +1161,19 @@ export default function EmailListRoute() {
 										setCursor(index);
 										handleRowClick(email);
 									}}
-									onContextMenu={(e) => openRowMenu(e, email)}
+									onPointerDown={(e) => {
+										lastPointer.current = e.pointerType;
+									}}
+									onContextMenu={(e) => {
+										if (lastPointer.current === "touch") {
+											e.preventDefault();
+											e.stopPropagation();
+											haptic("select");
+											toggleRow(index, !checked, false);
+											return;
+										}
+										openRowMenu(e, email);
+									}}
 									onKeyDown={(e) => {
 										if (e.key === "Enter" || e.key === " ") {
 											e.preventDefault();

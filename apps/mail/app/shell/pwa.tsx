@@ -136,6 +136,8 @@ export function PwaSupport({ name, shareLanding }: { name: string; shareLanding:
 			if (reloading.current) window.location.reload();
 		};
 		const onMessage = (e: MessageEvent) => {
+			// A notification button changed something in the background: lists listen for this.
+			if (e.data?.type === "REFRESH") return void window.dispatchEvent(new Event("app:refresh"));
 			if (e.data?.type !== "OPEN_URL" || typeof e.data.url !== "string") return;
 			const target = new URL(e.data.url, window.location.origin);
 			if (target.origin === window.location.origin) navigate(target.pathname + target.search + target.hash);

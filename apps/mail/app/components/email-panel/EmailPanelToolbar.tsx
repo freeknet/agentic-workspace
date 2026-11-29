@@ -43,6 +43,8 @@ import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import Typography from "@mui/material/Typography";
 import { neighbours, useListNav } from "~/lib/listNav";
+import ShareOutlinedIcon from "@mui/icons-material/ShareOutlined";
+import { canShare } from "~/shell/device";
 
 interface EmailPanelToolbarProps {
 	email: Email;
@@ -67,6 +69,8 @@ interface EmailPanelToolbarProps {
 	/** In Snoozed: back to the inbox now. */
 	onUnsnooze?: () => void;
 	onPrint: () => void;
+	/** Phones: the system share sheet (offered only where the browser has one). */
+	onShare?: () => void;
 	/** Mute or unmute the conversation (not offered for drafts and sent mail). */
 	onToggleMute?: () => void;
 }
@@ -90,6 +94,7 @@ export default function EmailPanelToolbar({
 	onSnooze,
 	onUnsnooze,
 	onPrint,
+	onShare,
 	onToggleMute,
 }: EmailPanelToolbarProps) {
 	const [snoozeAnchor, setSnoozeAnchor] = useState<HTMLElement | null>(null);
@@ -238,6 +243,19 @@ export default function EmailPanelToolbar({
 						</ListItemIcon>
 						<ListItemText primary="Print all" />
 					</MenuItem>
+					{onShare && canShare() && (
+						<MenuItem
+							onClick={() => {
+								setMoreAnchor(null);
+								onShare();
+							}}
+						>
+							<ListItemIcon>
+								<ShareOutlinedIcon fontSize="small" />
+							</ListItemIcon>
+							<ListItemText primary="Share" secondary="Send to another app" />
+						</MenuItem>
+					)}
 					{onToggleMute && (
 						<MenuItem
 							onClick={() => {

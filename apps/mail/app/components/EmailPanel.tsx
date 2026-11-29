@@ -17,7 +17,7 @@ import EmailPanelHeader from "~/components/email-panel/EmailPanelHeader";
 import ScheduledBanner from "./email-panel/ScheduledBanner";
 import EmailPanelToolbar from "~/components/email-panel/EmailPanelToolbar";
 import ThreadMessage from "~/components/email-panel/ThreadMessage";
-import { splitEmailList, toEmailListValue } from "~/lib/utils";
+import { splitEmailList, stripHtml, toEmailListValue } from "~/lib/utils";
 import api from "~/services/api";
 import { useQueryClient } from "@tanstack/react-query";
 import { useDeleteEmail, useEmail, useMoveEmail, useReplyToEmail, useSendEmail, useThreadReplies, useUpdateEmail } from "~/queries/emails";
@@ -31,6 +31,8 @@ import { usePrefs } from "~/lib/prefs";
 import type { Email, Folder, Mailbox } from "~/types";
 import { useSnoozeActions } from "~/components/SnoozeMenu";
 import { printConversation } from "~/lib/print";
+import { share } from "~/shell/device";
+import { isHtmlBody } from "~/lib/plainText";
 
 function EmailPanelSkeleton() {
 	return (
@@ -365,6 +367,14 @@ export default function EmailPanel({ emailId }: { emailId: string }) {
 							}
 				}
 				onPrint={() => printConversation(email.subject, allMessages.filter((m) => m.folder_id !== Folders.DRAFT), mailboxId)}
+				onShare={() => {
+					// The newest message, as plain text, to another app (notes, chat, tasks).
+					const sent = allMessages.filter((m) => m.folder_id !== Folders.DRAFT);
+					const last = sent[sent.length - 1] ?? email;
+					const raw = last.body ?? "";
+					const text = isHtmlBody(raw) ? stripHtml(raw) : raw;
+					void share({ title: email.subject || "(no subject)", text: `${email.subject || "(no subject)"}\nFrom: ${last.sender}\n\n${text}`.slice(0, 20000) });
+				}}
 			/>
 
 			<EmailPanelHeader

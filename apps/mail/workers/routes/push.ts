@@ -71,6 +71,7 @@ export async function notifyNewMail(
 		if (!subs.length) return;
 		const folders = (await stub.getFolders()) as Array<{ id: string; unreadCount?: number }>;
 		const badge = folders.find((f) => f.id === "inbox")?.unreadCount ?? 0;
+		const api = `/api/v1/mailboxes/${encodeURIComponent(mailboxId)}`;
 		const payload = {
 			title: senderLabel(email.sender) || "New email",
 			body: email.subject || "(no subject)",
@@ -78,6 +79,18 @@ export async function notifyNewMail(
 			url: `/mailbox/${encodeURIComponent(mailboxId)}/emails/inbox?open=${encodeURIComponent(email.emailId)}`,
 			badge,
 			timestamp: Date.now(),
+			// Buttons on the notification, done in the background by the service worker.
+			actions: [
+				{ action: "archive", title: "Archive" },
+				{ action: "read", title: "Mark as read" },
+			],
+			requests: {
+				archive: [
+					{ url: `${api}/emails/${encodeURIComponent(email.emailId)}`, method: "PUT", body: { read: true } },
+					{ url: `${api}/emails/${encodeURIComponent(email.emailId)}/move`, method: "POST", body: { folderId: "archive" } },
+				],
+				read: [{ url: `${api}/emails/${encodeURIComponent(email.emailId)}`, method: "PUT", body: { read: true } }],
+			},
 		};
 		const results = await Promise.all(
 			subs.map((s) => sendPush(s, payload, keys, `mailto:${mailboxId}`).catch((e) => (console.error("Push failed:", (e as Error).message), "failed" as const))),

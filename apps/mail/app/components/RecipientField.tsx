@@ -5,10 +5,14 @@ import Chip from "@mui/material/Chip";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { avatarColor } from "~/components/email-panel/people";
 import { splitEmailList } from "~/lib/utils";
 import api from "~/services/api";
+import ContactsOutlinedIcon from "@mui/icons-material/ContactsOutlined";
+import IconButton from "@mui/material/IconButton";
+import Tooltip from "@mui/material/Tooltip";
+import { canPickContacts, pickContacts } from "~/shell/device";
 
 const LOOKS_LIKE_EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 
@@ -45,6 +49,8 @@ export function RecipientField({
 }) {
 	const { data: contacts = [] } = useContacts(mailboxId);
 	const [input, setInput] = useState("");
+	const [phoneContacts, setPhoneContacts] = useState(false);
+	useEffect(() => setPhoneContacts(canPickContacts()), []);
 	const chips = splitEmailList(value);
 	const set = (list: string[]) => {
 		const seen = new Set<string>();
@@ -139,7 +145,34 @@ export function RecipientField({
 						set([...chips, top]);
 						setInput("");
 					}}
-					slotProps={{ ...params.slotProps, htmlInput: { ...params.slotProps.htmlInput, "aria-label": label, autoComplete: "off", inputMode: "email" } }}
+					slotProps={{
+						...params.slotProps,
+						input: {
+							...params.slotProps.input,
+							// Android: pick people from the phone's address book.
+							endAdornment: phoneContacts ? (
+								<>
+									<Tooltip title="Choose from your phone's contacts">
+										<IconButton
+											size="small"
+											aria-label={`Add ${label} from contacts`}
+											onClick={async () => {
+												const picked = await pickContacts();
+												if (picked.length) set([...chips, ...picked]);
+											}}
+											sx={{ mr: -0.5 }}
+										>
+											<ContactsOutlinedIcon fontSize="small" />
+										</IconButton>
+									</Tooltip>
+									{params.slotProps.input.endAdornment}
+								</>
+							) : (
+								params.slotProps.input.endAdornment
+							),
+						},
+						htmlInput: { ...params.slotProps.htmlInput, "aria-label": label, autoComplete: "off", inputMode: "email" },
+					}}
 				/>
 			)}
 		/>

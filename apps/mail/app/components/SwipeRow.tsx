@@ -1,5 +1,6 @@
 import Box from "@mui/material/Box";
 import { type ReactNode, useRef, useState } from "react";
+import { haptic } from "~/shell/device";
 
 /** How far (share of the row's width) a swipe must go to count. */
 const THRESHOLD = 0.35;
@@ -27,12 +28,14 @@ export function SwipeRow({ children, right, left, disabled }: { children: ReactN
 	const [dragging, setDragging] = useState(false);
 	const start = useRef<{ x: number; y: number; width: number; axis: "x" | "y" | null } | null>(null);
 	const swallowClick = useRef(false);
+	const wasPast = useRef(false);
 	const off = disabled || (!right && !left);
 	const actionFor = (d: number) => (d > 0 ? right : d < 0 ? left : null) ?? null;
 
 	const end = () => {
 		const s = start.current;
 		start.current = null;
+		wasPast.current = false;
 		setDragging(false);
 		if (!s || s.axis !== "x") return;
 		const action = actionFor(dx);
@@ -77,7 +80,15 @@ export function SwipeRow({ children, right, left, disabled }: { children: ReactN
 					}
 				}
 				// A direction with no action only gives a little.
-				if (s.axis === "x") setDx(actionFor(mx) ? mx : Math.sign(mx) * Math.min(Math.abs(mx), 24));
+				if (s.axis === "x") {
+				setDx(actionFor(mx) ? mx : Math.sign(mx) * Math.min(Math.abs(mx), 24));
+				// A tick when the swipe goes far enough to count (and when it's pulled back).
+				const nowPast = !!actionFor(mx) && Math.abs(mx) > s.width * THRESHOLD;
+				if (nowPast !== wasPast.current) {
+					wasPast.current = nowPast;
+					haptic("tick");
+				}
+			}
 			}}
 			onPointerUp={end}
 			onPointerCancel={end}

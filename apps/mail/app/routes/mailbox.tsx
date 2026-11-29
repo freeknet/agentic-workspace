@@ -1,4 +1,5 @@
 import Box from "@mui/material/Box";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { Outlet, useMatches, useParams } from "react-router";
 import AgentSidebar from "~/components/AgentSidebar";
@@ -54,6 +55,16 @@ export default function MailboxRoute() {
 		if (inboxUnread !== undefined) setAppBadge(inboxUnread);
 	}, [inboxUnread]);
 	usePushSync(mailboxId);
+	// Archived or read from a notification while the app was open: show it.
+	const queryClient = useQueryClient();
+	useEffect(() => {
+		const refresh = () => {
+			queryClient.invalidateQueries({ queryKey: ["emails"] });
+			queryClient.invalidateQueries({ queryKey: ["folders"] });
+		};
+		window.addEventListener("app:refresh", refresh);
+		return () => window.removeEventListener("app:refresh", refresh);
+	}, [queryClient]);
 
 	// Remembered across refreshes: the agent panel, and an unsent message.
 	const startCompose = useUIStore((s) => s.startCompose);
