@@ -33,9 +33,9 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useParams, useSearchParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import { isTyping, useShortcuts } from "~/shell/Shortcuts";
-import { Folders, SCHEDULED_VIEW, STARRED_VIEW } from "shared/folders";
+import { Folders, LABEL_VIEW_PREFIX, labelView, SCHEDULED_VIEW, STARRED_VIEW } from "shared/folders";
 import { formatListDate } from "shared/dates";
 import MailboxSplitView from "~/components/MailboxSplitView";
 import { DeliveryBadge } from "~/components/DeliveryBadge";
@@ -76,6 +76,9 @@ import type { SwipeAction } from "~/components/SwipeRow";
 import { haptic, usePullToRefresh } from "~/shell/device";
 import { PullIndicator } from "~/shell/PullIndicator";
 import { prefetchForOffline } from "~/lib/offline";
+import LabelOutlinedIcon from "@mui/icons-material/LabelOutlined";
+import LabelOffOutlinedIcon from "@mui/icons-material/LabelOffOutlined";
+import { LabelChip, LabelMenu, labelColor, useLabelActions, useLabels } from "~/components/Labels";
 
 const FOLDER_EMPTY_STATES: Record<
 	string,
@@ -227,6 +230,7 @@ export default function EmailListRoute() {
 	const [selected, setSelected] = useState<Set<string>>(new Set());
 	const viewKey = `mail-list:${mailboxId}:${folder}:${page}`;
 	const listRef = useRef<HTMLDivElement>(null);
+	const navigate = useNavigate();
 	// Touch long-press selects a row (as in Gmail's app); a mouse right-click opens the menu.
 	const lastPointer = useRef("mouse");
 	const [bulkBusy, setBulkBusy] = useState(false);
@@ -264,11 +268,24 @@ export default function EmailListRoute() {
 
 	const { data: folders = [] } = useFolders(mailboxId);
 
+	const { data: labels = [] } = useLabels(mailboxId);
+	const labelById = useMemo(() => new Map(labels.map((l) => [l.id, l])), [labels]);
+	const viewLabel = folder?.startsWith(LABEL_VIEW_PREFIX) ? labelById.get(folder.slice(LABEL_VIEW_PREFIX.length)) : undefined;
+	const labelActions = useLabelActions(mailboxId);
+	const [labelMenu, setLabelMenu] = useState<{ anchor: { x: number; y: number } | HTMLElement; ids: string[] } | null>(null);
+	/** For the label menu: how many of these rows carry each label. */
+	const labelCounts = (ids: string[]) => {
+		const out: Record<string, number> = {};
+		for (const e of emails) if (ids.includes(e.id)) for (const l of e.labels ?? []) out[l] = (out[l] ?? 0) + 1;
+		return out;
+	};
+
 	const folderName = useMemo(() => {
+		if (viewLabel) return viewLabel.name;
 		const found = folders.find((f) => f.id === folder);
 		if (found) return found.name;
 		return folder ? folder.charAt(0).toUpperCase() + folder.slice(1) : "Inbox";
-	}, [folders, folder]);
+	}, [folders, folder, viewLabel]);
 
 	// The tab title, as in Gmail: "Inbox (3) – address – Mail".
 	const folderUnread = folders.find((f) => f.id === folder)?.unreadCount ?? 0;
@@ -481,6 +498,14 @@ export default function EmailListRoute() {
 			m: () => {
 				const t = keyTargets();
 				if (t.length && folder !== Folders.DRAFT && folder !== Folders.SENT) void muteRows(t.map((r) => r.id));
+			},
+			l: () => {
+				const t = keyTargets();
+				const el = t.length ? document.querySelector<HTMLElement>(`[data-row="${emails.indexOf(t[0])}"]`) : null;
+				if (el) {
+					const r = el.getBoundingClientRect();
+					setLabelMenu({ anchor: { x: r.left + 48, y: r.bottom }, ids: t.map((x) => x.id) });
+				}
 			},
 			b: () => {
 				const t = keyTargets();
@@ -767,6 +792,10 @@ export default function EmailListRoute() {
 		const known = ids.filter((id) => emails.some((m) => m.id === id));
 		if (!known.length || folderId === folder) return;
 		if (folderId === STARRED_VIEW) void bulkUpdate({ starred: true }, known);
+		else if (folderId.startsWith(LABEL_VIEW_PREFIX)) {
+			const id = folderId.slice(LABEL_VIEW_PREFIX.length);
+			void labelActions.apply(known, [id]).then(() => toast.add({ title: `Labelled ${known.length} "${labelById.get(id)?.name ?? ""}"` }));
+		}
 		else void bulkMove(folderId, known);
 	};
 	useEffect(() => {
@@ -1050,6 +1079,26 @@ export default function EmailListRoute() {
 											<MoveToInboxOutlinedIcon />
 										</ActionButton>
 									)}
+									<ActionButton
+										title="Label as… (l)"
+										disabled={bulkBusy}
+										onClick={(e) => setLabelMenu({ anchor: e.currentTarget, ids: [...selected] })}
+									>
+										<LabelOutlinedIcon />
+									</ActionButton>
+									{viewLabel && (
+										<ActionButton
+											title={`Remove label "${viewLabel.name}"`}
+											disabled={bulkBusy}
+											onClick={() => {
+												const ids = [...selected];
+												setSelected(new Set());
+												void labelActions.apply(ids, [], [viewLabel.id]);
+											}}
+										>
+											<LabelOffOutlinedIcon />
+										</ActionButton>
+									)}
 									{moveTargets.length > 0 && (
 										<ActionButton
 											title="Move to…"
@@ -1077,11 +1126,11 @@ export default function EmailListRoute() {
 											borderRadius: 2.5,
 											alignItems: "center",
 											justifyContent: "center",
-											color: folderColor(folder ?? "inbox"),
-											bgcolor: `color-mix(in srgb, ${folderColor(folder ?? "inbox")} 16%, transparent)`,
+											color: viewLabel ? labelColor(viewLabel) : folderColor(folder ?? "inbox"),
+											bgcolor: `color-mix(in srgb, ${viewLabel ? labelColor(viewLabel) : folderColor(folder ?? "inbox")} 16%, transparent)`,
 										}}
 									>
-										{folderIcon(folder ?? "inbox", { fontSize: "small" })}
+										{viewLabel ? <LabelOutlinedIcon fontSize="small" /> : folderIcon(folder ?? "inbox", { fontSize: "small" })}
 									</Box>
 									<ViewTitle>{folderName}</ViewTitle>
 								</Stack>
@@ -1302,6 +1351,14 @@ export default function EmailListRoute() {
 											)}
 										</Box>
 										<Typography variant="body2" noWrap sx={{ gridArea: "what", mt: 0.25, "@container list (min-width: 760px)": { mt: 0 } }}>
+											{(email.labels ?? [])
+												.filter((id) => id !== viewLabel?.id && labelById.has(id))
+												.slice(0, 3)
+												.map((id) => (
+													<Box key={id} component="span" sx={{ mr: 0.5 }}>
+														<LabelChip label={labelById.get(id)!} onClick={() => navigate(`/mailbox/${mailboxId}/emails/${labelView(id)}`)} />
+													</Box>
+												))}
 											<Box component="span" sx={{ fontWeight: unread ? 700 : 400, color: "text.primary" }}>
 												{email.subject || "(no subject)"}
 											</Box>
@@ -1490,6 +1547,7 @@ export default function EmailListRoute() {
 							]}
 				</PositionedMenu>
 			)}
+			<LabelMenu mailboxId={mailboxId} anchor={labelMenu?.anchor ?? null} ids={labelMenu?.ids ?? []} current={labelMenu ? labelCounts(labelMenu.ids) : {}} onClose={() => setLabelMenu(null)} />
 			<SnoozeMenu
 				position={snoozeAt?.open ? { top: snoozeAt.top, left: snoozeAt.left } : null}
 				// Closing keeps the ids: "Pick date & time" closes the menu before its dialog picks.

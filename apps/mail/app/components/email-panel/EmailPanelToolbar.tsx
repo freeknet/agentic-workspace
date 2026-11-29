@@ -45,6 +45,7 @@ import Typography from "@mui/material/Typography";
 import { neighbours, useListNav } from "~/lib/listNav";
 import ShareOutlinedIcon from "@mui/icons-material/ShareOutlined";
 import { canShare } from "~/shell/device";
+import LabelOutlinedIcon from "@mui/icons-material/LabelOutlined";
 
 interface EmailPanelToolbarProps {
 	email: Email;
@@ -69,6 +70,8 @@ interface EmailPanelToolbarProps {
 	/** In Snoozed: back to the inbox now. */
 	onUnsnooze?: () => void;
 	onPrint: () => void;
+	/** Opens the "Label as" menu for the conversation. */
+	onLabel?: (anchor: HTMLElement) => void;
 	/** Phones: the system share sheet (offered only where the browser has one). */
 	onShare?: () => void;
 	/** Mute or unmute the conversation (not offered for drafts and sent mail). */
@@ -94,6 +97,7 @@ export default function EmailPanelToolbar({
 	onSnooze,
 	onUnsnooze,
 	onPrint,
+	onLabel,
 	onShare,
 	onToggleMute,
 }: EmailPanelToolbarProps) {
@@ -184,6 +188,13 @@ export default function EmailPanelToolbar({
 				onToggleRead,
 			)}
 
+			{onLabel && (
+				<Tooltip title="Label as (l)">
+					<IconButton size="small" aria-label="Label as" onClick={(e) => onLabel(e.currentTarget)}>
+						<LabelOutlinedIcon />
+					</IconButton>
+				</Tooltip>
+			)}
 			<MoveToFolderMenu folders={moveToFolders} onMove={onMove} />
 			{email.folder_id !== "archive" && !isDraftFolder && iconButton("Archive", <ArchiveOutlinedIcon />, () => onMove("archive"), "e")}
 			{onSnooze && (

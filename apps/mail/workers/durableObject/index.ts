@@ -90,6 +90,8 @@ interface SearchFilterOptions {
 	has_attachment?: boolean;
 	/** Leave these folders out (the Starred view skips Spam and Trash). */
 	exclude_folders?: string[];
+	/** Conversations carrying this label. */
+	label_id?: string;
 }
 
 interface GetEmailsOptions {
@@ -644,6 +646,7 @@ export class MailboxDO extends DurableObject<Env> {
 			if (filter.actions.markRead) set.read = 1;
 			if (filter.actions.star) set.starred = 1;
 			if (Object.keys(set).length) this.db.update(schema.emails).set(set).where(eq(schema.emails.id, r.id)).run();
+			if (filter.actions.label && this.#labelExists(filter.actions.label)) await this.setLabels([r.id], [filter.actions.label]);
 		}
 		return n;
 	}
@@ -684,6 +687,7 @@ export class MailboxDO extends DurableObject<Env> {
 			.delete(schema.emails)
 			.where(eq(schema.emails.id, id))
 			.run();
+		this.ctx.storage.sql.exec("DELETE FROM email_labels WHERE email_id = ?1", id);
 
 		return emailAttachments;
 	}
@@ -696,6 +700,106 @@ export class MailboxDO extends DurableObject<Env> {
 				.where(eq(schema.attachments.id, id))
 				.get() ?? null
 		);
+	}
+
+	// ── Labels ─────────────────────────────────────────────────────
+	// A label belongs to a conversation: applying one tags every message in
+	// it, and a conversation shows the labels any of its messages carry.
+
+	/** Every message in the same conversations as these. */
+	#conversationMembers(ids: string[]): string[] {
+		if (!ids.length) return [];
+		const ph = ids.map((_, i) => `?${i + 1}`).join(",");
+		const rows = [
+			...this.ctx.storage.sql.exec(
+				`SELECT id FROM emails WHERE COALESCE(thread_id, id) IN (SELECT COALESCE(thread_id, id) FROM emails WHERE id IN (${ph}))`,
+				...ids,
+			),
+		] as Array<{ id: string }>;
+		return rows.map((r) => r.id);
+	}
+
+	/** Labels with how many conversations carry each (all, and unread), outside Spam and Trash. */
+	async listLabels() {
+		return [
+			...this.ctx.storage.sql.exec(
+				`SELECT l.id, l.name, l.color,
+					COUNT(DISTINCT CASE WHEN e.folder_id NOT IN ('spam', 'trash') THEN COALESCE(e.thread_id, e.id) END) AS total,
+					COUNT(DISTINCT CASE WHEN e.read = 0 AND e.folder_id NOT IN ('spam', 'trash') THEN COALESCE(e.thread_id, e.id) END) AS unread
+				 FROM labels l
+				 LEFT JOIN email_labels el ON el.label_id = l.id
+				 LEFT JOIN emails e ON e.id = el.email_id
+				 GROUP BY l.id
+				 ORDER BY l.name COLLATE NOCASE`,
+			),
+		] as Array<{ id: string; name: string; color: string | null; total: number; unread: number }>;
+	}
+
+	#labelExists(id: string): boolean {
+		return [...this.ctx.storage.sql.exec("SELECT 1 FROM labels WHERE id = ?1", id)].length > 0;
+	}
+
+	/** null when a label of that name exists already. */
+	async createLabel(name: string, color: string | null) {
+		const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+		try {
+			this.ctx.storage.sql.exec("INSERT INTO labels (id, name, color, created_at) VALUES (?1, ?2, ?3, ?4)", id, name, color, Date.now());
+		} catch (e) {
+			if (e instanceof Error && e.message.includes("UNIQUE")) return null;
+			throw e;
+		}
+		return { id, name, color, total: 0, unread: 0 };
+	}
+
+	/** "missing" if there's no such label, "taken" if the new name is in use. */
+	async updateLabel(id: string, patch: { name?: string; color?: string | null }): Promise<"ok" | "missing" | "taken"> {
+		if (!this.#labelExists(id)) return "missing";
+		try {
+			if (patch.name !== undefined) this.ctx.storage.sql.exec("UPDATE labels SET name = ?2 WHERE id = ?1", id, patch.name);
+			if (patch.color !== undefined) this.ctx.storage.sql.exec("UPDATE labels SET color = ?2 WHERE id = ?1", id, patch.color);
+		} catch (e) {
+			if (e instanceof Error && e.message.includes("UNIQUE")) return "taken";
+			throw e;
+		}
+		return "ok";
+	}
+
+	async deleteLabel(id: string): Promise<boolean> {
+		if (!this.#labelExists(id)) return false;
+		this.ctx.storage.sql.exec("DELETE FROM email_labels WHERE label_id = ?1", id);
+		this.ctx.storage.sql.exec("DELETE FROM labels WHERE id = ?1", id);
+		return true;
+	}
+
+	/** Adds and removes labels on whole conversations; returns how many messages changed hands. */
+	async setLabels(ids: string[], add: string[] = [], remove: string[] = []): Promise<number> {
+		const members = this.#conversationMembers(ids.slice(0, 200));
+		const adding = add.filter((l) => this.#labelExists(l));
+		for (const m of members) {
+			for (const l of adding) this.ctx.storage.sql.exec("INSERT OR IGNORE INTO email_labels (email_id, label_id) VALUES (?1, ?2)", m, l);
+			for (const l of remove) this.ctx.storage.sql.exec("DELETE FROM email_labels WHERE email_id = ?1 AND label_id = ?2", m, l);
+		}
+		return members.length;
+	}
+
+	/** List rows with `labels`: the ids of every label on their conversation. */
+	async withLabels<T extends { id: string; thread_id?: string | null }>(rows: T[]): Promise<(T & { labels: string[] })[]> {
+		const convs = [...new Set(rows.map((r) => r.thread_id || r.id))];
+		const byConv = new Map<string, string[]>();
+		for (let i = 0; i < convs.length; i += 90) {
+			const chunk = convs.slice(i, i + 90);
+			const ph = chunk.map((_, j) => `?${j + 1}`).join(",");
+			const found = [
+				...this.ctx.storage.sql.exec(
+					`SELECT DISTINCT COALESCE(e.thread_id, e.id) AS conv, el.label_id
+					 FROM email_labels el JOIN emails e ON e.id = el.email_id
+					 WHERE COALESCE(e.thread_id, e.id) IN (${ph})`,
+					...chunk,
+				),
+			] as Array<{ conv: string; label_id: string }>;
+			for (const f of found) byConv.set(f.conv, [...(byConv.get(f.conv) ?? []), f.label_id]);
+		}
+		return rows.map((r) => ({ ...r, labels: byConv.get(r.thread_id || r.id) ?? [] }));
 	}
 
 	// ── Folders (Drizzle) ──────────────────────────────────────────
@@ -878,7 +982,7 @@ export class MailboxDO extends DurableObject<Env> {
 		options: SearchFilterOptions,
 		tableAlias = "",
 	): { conditions: string[]; params: (string | number)[] } {
-		const { query, folder, from, to, subject, date_start, date_end, is_read, is_starred, has_attachment, exclude_folders } = options;
+		const { query, folder, from, to, subject, date_start, date_end, is_read, is_starred, has_attachment, exclude_folders, label_id } = options;
 		const prefix = tableAlias ? `${tableAlias}.` : "";
 		const conditions: string[] = [];
 		const params: (string | number)[] = [];
@@ -911,6 +1015,7 @@ export class MailboxDO extends DurableObject<Env> {
 		if (is_starred !== undefined) { const p = addParam(is_starred ? 1 : 0); conditions.push(`${prefix}starred = ${p}`); }
 		if (has_attachment) { conditions.push(`${prefix}id IN (SELECT DISTINCT email_id FROM attachments)`); }
 		for (const f of exclude_folders ?? []) { const p = addParam(f); conditions.push(`${prefix}folder_id != ${p}`); }
+		if (label_id) { const p = addParam(label_id); conditions.push(`COALESCE(${prefix}thread_id, ${prefix}id) IN (SELECT COALESCE(le.thread_id, le.id) FROM email_labels el JOIN emails le ON le.id = el.email_id WHERE el.label_id = ${p})`); }
 
 		return { conditions, params };
 	}
@@ -1068,6 +1173,9 @@ export class MailboxDO extends DurableObject<Env> {
 			raw_headers: p.rawHeaders,
 			raw_key: input.key,
 		}, p.attachments);
+		for (const l of filtered.labels) {
+			if (this.#labelExists(l)) this.ctx.storage.sql.exec("INSERT OR IGNORE INTO email_labels (email_id, label_id) VALUES (?1, ?2)", input.id, l);
+		}
 
 		let autoReplied = false;
 		try {

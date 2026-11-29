@@ -10,8 +10,8 @@ import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
 import Skeleton from "@mui/material/Skeleton";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useParams } from "react-router";
-import { Folders } from "shared/folders";
+import { useNavigate, useParams } from "react-router";
+import { Folders, labelView } from "shared/folders";
 import EmailPanelDialogs from "~/components/email-panel/EmailPanelDialogs";
 import EmailPanelHeader from "~/components/email-panel/EmailPanelHeader";
 import ScheduledBanner from "./email-panel/ScheduledBanner";
@@ -28,13 +28,14 @@ import { useSendFeedback } from "~/hooks/useSendFeedback";
 import { confirmDialog } from "~/lib/confirm";
 import { useToast } from "~/lib/toast";
 import { usePrefs } from "~/lib/prefs";
-import type { Email, Folder, Mailbox } from "~/types";
+import type { Email, Folder, Label, Mailbox } from "~/types";
 import { useSnoozeActions } from "~/components/SnoozeMenu";
 import { printConversation } from "~/lib/print";
 import { share } from "~/shell/device";
 import { isHtmlBody } from "~/lib/plainText";
 import { haptic, useSwipeNav } from "~/shell/device";
 import { neighbours, useListNav } from "~/lib/listNav";
+import { LabelMenu, useLabelActions, useLabels } from "~/components/Labels";
 
 function EmailPanelSkeleton() {
 	return (
@@ -88,6 +89,11 @@ export default function EmailPanel({ emailId }: { emailId: string }) {
 	const [previewImage, setPreviewImage] = useState<{ url: string; filename: string } | null>(null);
 	const isDraftFolder = folder === Folders.DRAFT;
 	const confirmBeforeDelete = usePrefs((p) => p.confirmBeforeDelete);
+	const { data: labels = [] } = useLabels(mailboxId);
+	const labelById = useMemo(() => new Map(labels.map((l) => [l.id, l])), [labels]);
+	const labelActions = useLabelActions(mailboxId);
+	const [labelAnchor, setLabelAnchor] = useState<HTMLElement | null>(null);
+	const navigate = useNavigate();
 
 	// Phones: swipe left for the older conversation, right for the newer one (Gmail's app).
 	const nav = useListNav();
@@ -392,6 +398,7 @@ export default function EmailPanel({ emailId }: { emailId: string }) {
 							}
 				}
 				onPrint={() => printConversation(email.subject, allMessages.filter((m) => m.folder_id !== Folders.DRAFT), mailboxId)}
+				onLabel={(anchor) => setLabelAnchor(anchor)}
 				onShare={() => {
 					// The newest message, as plain text, to another app (notes, chat, tasks).
 					const sent = allMessages.filter((m) => m.folder_id !== Folders.DRAFT);
@@ -403,6 +410,9 @@ export default function EmailPanel({ emailId }: { emailId: string }) {
 			/>
 
 			<EmailPanelHeader
+				labels={(email.labels ?? []).map((id) => labelById.get(id)).filter((l): l is Label => !!l)}
+				onRemoveLabel={(id) => void labelActions.apply([email.id], [], [id])}
+				onOpenLabel={(id) => navigate(`/mailbox/${mailboxId}/emails/${labelView(id)}`)}
 				subject={email.subject}
 				messageCount={allMessages.length}
 				showThreadCount={hasThread}
@@ -486,6 +496,16 @@ export default function EmailPanel({ emailId }: { emailId: string }) {
 				)}
 			</Box>
 
+			<LabelMenu
+				mailboxId={mailboxId}
+				anchor={labelAnchor}
+				ids={[email.id]}
+				current={Object.fromEntries((email.labels ?? []).map((id) => [id, 1]))}
+				onClose={() => {
+					setLabelAnchor(null);
+					void queryClient.invalidateQueries({ queryKey: ["emails", mailboxId, email.id] });
+				}}
+			/>
 			<EmailPanelDialogs
 				sourceViewEmail={sourceViewEmail}
 				previewImage={previewImage}

@@ -32,7 +32,7 @@ export const persister = createAsyncStoragePersister({
 /** Saved for a week; a new cache format (bump BUSTER) starts fresh. */
 export const PERSIST_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
 export const BUSTER = "offline-v1";
-const KEPT = new Set(["emails", "folders", "mailboxes", "config", "contacts"]);
+const KEPT = new Set(["emails", "folders", "mailboxes", "config", "contacts", "labels"]);
 
 /** Only finished mail data is saved (not searches, drafts in progress or errors). */
 export function shouldSave(query: Query): boolean {
@@ -89,6 +89,7 @@ const QUEUEABLE: [string, RegExp][] = [
 	["POST", /\/api\/v1\/mailboxes\/[^/]+\/emails\/[^/]+\/(move|snooze|unsnooze|mute|unmute)$/],
 	["POST", /\/api\/v1\/mailboxes\/[^/]+\/threads\/[^/]+\/read$/],
 	["POST", /\/api\/v1\/mailboxes\/[^/]+\/folders\/[^/]+\/read$/],
+	["POST", /\/api\/v1\/mailboxes\/[^/]+\/labels\/apply$/],
 ];
 
 export function canQueue(url: string, method: string): boolean {

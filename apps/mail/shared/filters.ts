@@ -27,6 +27,8 @@ export interface MailFilter {
 		moveTo?: string;
 		/** Delete it (to Trash). */
 		trash?: boolean;
+		/** Label id to apply. */
+		label?: string;
 	};
 }
 
@@ -66,6 +68,8 @@ export interface FilterOutcome {
 	folder: string;
 	read: boolean;
 	starred: boolean;
+	/** Label ids to apply (every matching filter's). */
+	labels: string[];
 	/** Ids of the filters that matched. */
 	matched: string[];
 }
@@ -75,7 +79,7 @@ export interface FilterOutcome {
  * matching filter that names one), then skipping the inbox.
  */
 export function applyFilters(filters: MailFilter[] | undefined, m: FilterSubject, folderExists: (id: string) => boolean = () => true): FilterOutcome {
-	const out: FilterOutcome = { folder: "inbox", read: false, starred: false, matched: [] };
+	const out: FilterOutcome = { folder: "inbox", read: false, starred: false, labels: [], matched: [] };
 	let trash = false;
 	let moveTo: string | undefined;
 	let archive = false;
@@ -87,13 +91,14 @@ export function applyFilters(filters: MailFilter[] | undefined, m: FilterSubject
 		if (f.actions.archive) archive = true;
 		if (f.actions.markRead) out.read = true;
 		if (f.actions.star) out.starred = true;
+		if (f.actions.label && !out.labels.includes(f.actions.label)) out.labels.push(f.actions.label);
 	}
 	out.folder = trash ? "trash" : moveTo ?? (archive ? "archive" : "inbox");
 	return out;
 }
 
 /** A short description, e.g. "From: news@shop.test · Skip inbox, Star". */
-export function describeFilter(f: MailFilter, folderName: (id: string) => string = (id) => id): { criteria: string; actions: string } {
+export function describeFilter(f: MailFilter, folderName: (id: string) => string = (id) => id, labelName: (id: string) => string = (id) => id): { criteria: string; actions: string } {
 	const c: string[] = [];
 	if (f.from?.trim()) c.push(`From: ${f.from.trim()}`);
 	if (f.to?.trim()) c.push(`To: ${f.to.trim()}`);
@@ -106,5 +111,6 @@ export function describeFilter(f: MailFilter, folderName: (id: string) => string
 	if (f.actions.archive) a.push("Skip the inbox");
 	if (f.actions.markRead) a.push("Mark as read");
 	if (f.actions.star) a.push("Star it");
+	if (f.actions.label) a.push(`Label "${labelName(f.actions.label)}"`);
 	return { criteria: c.join(" · "), actions: a.join(", ") || "Do nothing" };
 }

@@ -37,8 +37,19 @@ export interface Mailbox {
 	settings?: MailboxSettings;
 }
 
+/** A label (any number per conversation). Counts are conversations outside Spam and Trash. */
+export interface Label {
+	id: string;
+	name: string;
+	color: string | null;
+	total: number;
+	unread: number;
+}
+
 export interface Email {
 	id: string;
+	/** Ids of the labels on this conversation. */
+	labels?: string[];
 	thread_id?: string | null;
 	folder_id?: string | null;
 	subject: string;

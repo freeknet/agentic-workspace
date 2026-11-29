@@ -24,6 +24,10 @@ export const Folders = {
 export const STARRED_VIEW = "starred";
 
 /** Not a stored folder: sent messages waiting for their scheduled time. */
+/** A label's view is the folder param "label-<id>" (not a folder). */
+export const LABEL_VIEW_PREFIX = "label-";
+export const labelView = (id: string) => `${LABEL_VIEW_PREFIX}${id}`;
+
 export const SCHEDULED_VIEW = "scheduled";
 
 export type FolderId = (typeof Folders)[keyof typeof Folders];

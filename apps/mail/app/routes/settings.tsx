@@ -45,6 +45,8 @@ import FilterAltOutlinedIcon from "@mui/icons-material/FilterAltOutlined";
 import { FiltersSettings } from "~/components/Filters";
 import CloudOffOutlinedIcon from "@mui/icons-material/CloudOffOutlined";
 import { clearOfflineData, usePendingChanges } from "~/lib/offline";
+import LabelOutlinedIcon from "@mui/icons-material/LabelOutlined";
+import { LabelsSettings } from "~/components/Labels";
 
 // Placeholder shown in the textarea when no custom prompt is set.
 // The authoritative default prompt lives in workers/agent/index.ts (DEFAULT_SYSTEM_PROMPT).
@@ -606,6 +608,9 @@ export default function SettingsRoute() {
 					<FiltersSettings mailboxId={mailboxId} />
 				</Section>
 
+				<Section icon={<LabelOutlinedIcon fontSize="small" sx={{ color: "#039be5" }} />} title="Labels">
+					<LabelsSettings mailboxId={mailboxId} />
+				</Section>
 				<Section icon={<QuickreplyOutlinedIcon fontSize="small" sx={{ color: "#a142f4" }} />} title="Templates">
 					<TemplatesSettings mailboxId={mailboxId} />
 				</Section>

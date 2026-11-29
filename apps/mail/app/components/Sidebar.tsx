@@ -25,7 +25,7 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { type FormEvent, useMemo, useState } from "react";
 import { Link as RouterLink, useLocation, useNavigate, useParams } from "react-router";
-import { Folders, SCHEDULED_VIEW, STARRED_VIEW, SYSTEM_FOLDER_IDS } from "shared/folders";
+import { Folders, labelView, SCHEDULED_VIEW, STARRED_VIEW, SYSTEM_FOLDER_IDS } from "shared/folders";
 import { useCreateFolder, useFolders } from "~/queries/folders";
 import { useMailbox } from "~/queries/mailboxes";
 import { useUIStore } from "~/hooks/useUIStore";
@@ -38,6 +38,8 @@ import ReportGmailerrorredOutlinedIcon from "@mui/icons-material/ReportGmailerro
 import SnoozeIcon from "@mui/icons-material/SnoozeOutlined";
 import StarBorderIcon from "@mui/icons-material/StarBorder";
 import ScheduleSendOutlinedIcon from "@mui/icons-material/ScheduleSendOutlined";
+import LabelIcon from "@mui/icons-material/LabelOutlined";
+import { LabelDialog, labelColor, useLabels } from "~/components/Labels";
 
 const FOLDER_ICONS: Record<string, React.ReactNode> = {
 	[Folders.INBOX]: <InboxOutlinedIcon />,
@@ -75,6 +77,8 @@ export default function Sidebar() {
 	const { startCompose, closeSidebar, isSidebarOpen } = useUIStore();
 	const { data: currentMailbox } = useMailbox(mailboxId);
 	const [isCreateFolderOpen, setIsCreateFolderOpen] = useState(false);
+	const { data: labels = [] } = useLabels(mailboxId);
+	const [newLabelOpen, setNewLabelOpen] = useState(false);
 	const [newFolderName, setNewFolderName] = useState("");
 
 	const customFolders = useMemo(
@@ -190,6 +194,30 @@ export default function Sidebar() {
 				<List aria-label="Your folders" disablePadding>
 					{customFolders.map((folder) => folderRow(folder.id, folder.name, <FolderOutlinedIcon />, folder.unreadCount))}
 				</List>
+				<SidebarSection
+					title="Labels"
+					action={
+						<Tooltip title="New label">
+							<IconButton size="small" onClick={() => setNewLabelOpen(true)} aria-label="Create new label">
+								<AddIcon fontSize="small" />
+							</IconButton>
+						</Tooltip>
+					}
+				/>
+				<List aria-label="Labels" disablePadding>
+					{labels.map((l) => (
+						<SidebarItem
+							key={l.id}
+							icon={<LabelIcon sx={{ color: labelColor(l) }} />}
+							label={l.name}
+							color={labelColor(l)}
+							selected={isActive(labelView(l.id))}
+							onClick={() => go(labelView(l.id))}
+							count={l.unread}
+							{...dropProps(labelView(l.id))}
+						/>
+					))}
+				</List>
 				<List aria-label="More" disablePadding sx={{ mt: 1 }}>
 					<SidebarItem
 						icon={<SettingsOutlinedIcon />}
@@ -216,6 +244,8 @@ export default function Sidebar() {
 					<SwapHorizIcon sx={{ fontSize: 14 }} /> Switch mailbox
 				</Link>
 			</SidebarFooter>
+
+			<LabelDialog mailboxId={mailboxId} open={newLabelOpen} onClose={() => setNewLabelOpen(false)} onSaved={(l) => go(labelView(l.id))} />
 
 			{/* Create folder dialog */}
 			<Dialog open={isCreateFolderOpen} onClose={() => setIsCreateFolderOpen(false)} fullWidth maxWidth="xs">

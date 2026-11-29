@@ -25,6 +25,7 @@ import { useToast } from "~/lib/toast";
 import { useFolders } from "~/queries/folders";
 import { useMailbox, useUpdateMailbox } from "~/queries/mailboxes";
 import api from "~/services/api";
+import { useLabels } from "~/components/Labels";
 
 /** The mailbox's filters and a way to save the whole list. */
 export function useFilters(mailboxId: string | undefined) {
@@ -73,6 +74,7 @@ export function FilterDialog({
 	const hasAction = Object.values(f.actions).some(Boolean);
 	const valid = hasCriteria(f) && hasAction;
 	const targets = folders.filter((x) => !NOT_TARGETS.has(x.id));
+	const { data: labels = [] } = useLabels(mailboxId);
 
 	const submit = async () => {
 		const clean: MailFilter = {
@@ -144,6 +146,20 @@ export function FilterDialog({
 							))}
 						</TextField>
 					</Box>
+					<Box sx={{ display: "flex", alignItems: "center", gap: 1, my: 0.5 }}>
+						<FormControlLabel
+							control={<Checkbox size="small" checked={!!f.actions.label} disabled={!labels.length} onChange={(e) => act({ label: e.target.checked ? labels[0]?.id : undefined })} />}
+							label="Apply the label"
+							sx={{ mr: 0 }}
+						/>
+						<TextField select size="small" value={f.actions.label ?? ""} onChange={(e) => act({ label: e.target.value || undefined })} disabled={!f.actions.label} sx={{ minWidth: 180 }} slotProps={{ htmlInput: { "aria-label": "Label" } }}>
+							{labels.map((x) => (
+								<MenuItem key={x.id} value={x.id}>
+									{x.name}
+								</MenuItem>
+							))}
+						</TextField>
+					</Box>
 					<FormControlLabel control={<Checkbox size="small" checked={!!f.actions.trash} onChange={(e) => act({ trash: e.target.checked })} />} label="Delete it" />
 				</Stack>
 				<Divider sx={{ my: 2 }} />
@@ -171,6 +187,8 @@ export function FiltersSettings({ mailboxId }: { mailboxId: string | undefined }
 	const toast = useToast();
 	const [editing, setEditing] = useState<Partial<MailFilter> | null>(null);
 	const folderName = (id: string) => folders.find((x) => x.id === id)?.name ?? id;
+	const { data: labels = [] } = useLabels(mailboxId);
+	const labelName = (id: string) => labels.find((x) => x.id === id)?.name ?? "deleted label";
 	return (
 		<Box>
 			{filters.length === 0 ? (
@@ -180,7 +198,7 @@ export function FiltersSettings({ mailboxId }: { mailboxId: string | undefined }
 			) : (
 				<Box component="ul" sx={{ listStyle: "none", p: 0, m: 0, mb: 1.5, border: 1, borderColor: "divider", borderRadius: 3, overflow: "hidden" }}>
 					{filters.map((x, i) => {
-						const d = describeFilter(x, folderName);
+						const d = describeFilter(x, folderName, labelName);
 						return (
 							<Box component="li" key={x.id} sx={{ display: "flex", alignItems: "center", gap: 1.5, px: 2, py: 1.25, borderTop: i ? 1 : 0, borderColor: "divider" }}>
 								<Box sx={{ width: 32, height: 32, borderRadius: 2, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#34a853", bgcolor: "color-mix(in srgb, #34a853 14%, transparent)" }}>

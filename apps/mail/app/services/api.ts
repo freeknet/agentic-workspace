@@ -2,7 +2,7 @@
 // Licensed under the Apache 2.0 license found in the LICENSE file or at:
 //     https://opensource.org/licenses/Apache-2.0
 
-import type { Email, Folder, Mailbox, QueuedSend } from "~/types";
+import type { Email, Folder, Label, Mailbox, QueuedSend } from "~/types";
 import { canQueue, queueChange } from "~/lib/offline";
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -271,6 +271,14 @@ const api = {
 		put<Folder>(`/api/v1/mailboxes/${mailboxId}/folders/${id}`, { name }),
 	deleteFolder: (mailboxId: string, id: string) =>
 		del<void>(`/api/v1/mailboxes/${mailboxId}/folders/${id}`),
+
+	// Labels
+	listLabels: (mailboxId: string) => get<Label[]>(`/api/v1/mailboxes/${mailboxId}/labels`),
+	createLabel: (mailboxId: string, label: { name: string; color: string | null }) => post<Label>(`/api/v1/mailboxes/${mailboxId}/labels`, label),
+	updateLabel: (mailboxId: string, id: string, patch: { name?: string; color?: string | null }) =>
+		request<void>(`/api/v1/mailboxes/${mailboxId}/labels/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
+	deleteLabel: (mailboxId: string, id: string) => del<void>(`/api/v1/mailboxes/${mailboxId}/labels/${id}`),
+	applyLabels: (mailboxId: string, body: { ids: string[]; add?: string[]; remove?: string[] }) => post<{ messages: number }>(`/api/v1/mailboxes/${mailboxId}/labels/apply`, body),
 
 	// Search
 	searchEmails: (mailboxId: string, params: Record<string, string>) =>

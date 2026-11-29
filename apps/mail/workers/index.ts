@@ -11,7 +11,7 @@ import { UNDO_DELAY_MS, type WebhookEvent } from "./durableObject/outbox";
 import { verifySvixSignature } from "./lib/svix";
 import type { AutoReplySettings } from "./durableObject/autoreply";
 import { isAgentModel } from "../shared/ai-models";
-import { Folders, SCHEDULED_VIEW, STARRED_VIEW } from "../shared/folders";
+import { Folders, LABEL_VIEW_PREFIX, SCHEDULED_VIEW, STARRED_VIEW } from "../shared/folders";
 import type { MailFilter } from "../shared/filters";
 import {
 	validateSender,
@@ -43,7 +43,13 @@ const FilterSchema = z.object({
 		star: z.boolean().optional(),
 		moveTo: z.string().max(64).optional(),
 		trash: z.boolean().optional(),
+		label: z.string().max(64).optional(),
 	}),
+});
+
+const LabelBody = z.object({
+	name: z.string().trim().min(1).max(80),
+	color: z.string().regex(/^#[0-9a-f]{6}$/i).nullable().optional(),
 });
 
 // B13: settings were stored as arbitrary JSON. Unknown keys are dropped.
@@ -229,6 +235,13 @@ app.get("/api/v1/mailboxes/:mailboxId/emails", async (c: AppContext) => {
 	const sortDirection = c.req.query("sortDirection") as "ASC" | "DESC" | undefined;
 	const stub = c.var.mailboxStub;
 
+	// A label: every conversation carrying it, outside Spam and Trash.
+	if (folder?.startsWith(LABEL_VIEW_PREFIX)) {
+		const opts = { query: "", label_id: folder.slice(LABEL_VIEW_PREFIX.length), exclude_folders: [Folders.SPAM, Folders.TRASH] };
+		const emails = await (stub as any).searchEmails({ ...opts, page, limit });
+		const totalCount = await (stub as any).countSearchResults(opts);
+		return c.json({ emails: await stub.withLabels(emails), totalCount });
+	}
 	// Scheduled: sends waiting for a later time, soonest first.
 	if (folder === SCHEDULED_VIEW) return c.json(await (stub as any).listScheduled(page, limit));
 	// Starred is a view, not a folder: every starred message outside Spam and Trash.
@@ -236,12 +249,12 @@ app.get("/api/v1/mailboxes/:mailboxId/emails", async (c: AppContext) => {
 		const opts = { query: "", is_starred: true, exclude_folders: [Folders.SPAM, Folders.TRASH] };
 		const emails = await (stub as any).searchEmails({ ...opts, page, limit });
 		const totalCount = await (stub as any).countSearchResults(opts);
-		return c.json({ emails, totalCount });
+		return c.json({ emails: await stub.withLabels(emails), totalCount });
 	}
 	if (threaded && folder) {
 		const emails = await (stub as any).getThreadedEmails({ folder, page, limit });
 		const totalCount = await (stub as any).countThreadedEmails(folder);
-		return c.json({ emails, totalCount });
+		return c.json({ emails: await stub.withLabels(emails), totalCount });
 	}
 	const emails = await stub.getEmails({ folder, thread_id, page, limit, sortColumn, sortDirection });
 	if (folder) {
@@ -331,9 +344,44 @@ app.post("/api/v1/mailboxes/:mailboxId/drafts", async (c: AppContext) => {
 app.get("/api/v1/mailboxes/:mailboxId/emails/:id", async (c: AppContext) => {
 	const email = await c.var.mailboxStub.getEmail(c.req.param("id")!);
 	if (!email) return c.json({ error: "Email not found" }, 404);
-	return new Response(JSON.stringify(email), {
+	const [labelled] = await c.var.mailboxStub.withLabels([email as { id: string; thread_id?: string | null }]);
+	return new Response(JSON.stringify({ ...email, labels: labelled.labels }), {
 		headers: { "Content-Type": "application/json" },
 	});
+});
+
+// -- Labels ---------------------------------------------------------
+
+app.get("/api/v1/mailboxes/:mailboxId/labels", async (c: AppContext) => c.json(await c.var.mailboxStub.listLabels()));
+
+app.post("/api/v1/mailboxes/:mailboxId/labels", async (c: AppContext) => {
+	const body = LabelBody.parse(await c.req.json());
+	const label = await c.var.mailboxStub.createLabel(body.name, body.color ?? null);
+	return label ? c.json(label, 201) : c.json({ error: `A label called "${body.name}" already exists` }, 409);
+});
+
+app.patch("/api/v1/mailboxes/:mailboxId/labels/:labelId", async (c: AppContext) => {
+	const body = LabelBody.partial().parse(await c.req.json());
+	const result = await c.var.mailboxStub.updateLabel(c.req.param("labelId")!, body);
+	if (result === "missing") return c.json({ error: "Label not found" }, 404);
+	if (result === "taken") return c.json({ error: `A label called "${body.name}" already exists` }, 409);
+	return c.json({ status: "updated" });
+});
+
+app.delete("/api/v1/mailboxes/:mailboxId/labels/:labelId", async (c: AppContext) =>
+	(await c.var.mailboxStub.deleteLabel(c.req.param("labelId")!)) ? c.body(null, 204) : c.json({ error: "Label not found" }, 404),
+);
+
+const ApplyLabelsBody = z.object({
+	ids: z.array(z.string().min(1)).min(1).max(200),
+	add: z.array(z.string().min(1)).max(50).optional(),
+	remove: z.array(z.string().min(1)).max(50).optional(),
+});
+
+app.post("/api/v1/mailboxes/:mailboxId/labels/apply", async (c: AppContext) => {
+	const { ids, add, remove } = ApplyLabelsBody.parse(await c.req.json());
+	const changed = await c.var.mailboxStub.setLabels(ids, add, remove);
+	return c.json({ status: "applied", messages: changed });
 });
 
 app.put("/api/v1/mailboxes/:mailboxId/emails/:id", async (c: AppContext) => {
@@ -400,7 +448,8 @@ app.post("/api/v1/mailboxes/:mailboxId/folders/:id/read", async (c: AppContext) 
 // -- Threads --------------------------------------------------------
 
 app.get("/api/v1/mailboxes/:mailboxId/threads/:threadId", async (c: AppContext) => {
-	return c.json(await (c.var.mailboxStub as any).getThreadEmails(c.req.param("threadId")!));
+	const emails = await (c.var.mailboxStub as any).getThreadEmails(c.req.param("threadId")!);
+	return c.json(await c.var.mailboxStub.withLabels(emails));
 });
 
 app.post("/api/v1/mailboxes/:mailboxId/threads/:threadId/read", async (c: AppContext) => {

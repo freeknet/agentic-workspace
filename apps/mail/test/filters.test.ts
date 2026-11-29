@@ -38,7 +38,7 @@ describe("applyFilters", () => {
 		expect(applyFilters([f({ from: "shop", actions: { moveTo: "gone" } })], msg, () => false).folder).toBe("inbox");
 	});
 	it("leaves unmatched mail in the inbox", () => {
-		expect(applyFilters([f({ from: "nobody", actions: { trash: true } })], msg)).toEqual({ folder: "inbox", read: false, starred: false, matched: [] });
+		expect(applyFilters([f({ from: "nobody", actions: { trash: true } })], msg)).toEqual({ folder: "inbox", read: false, starred: false, labels: [], matched: [] });
 		expect(applyFilters(undefined, msg).folder).toBe("inbox");
 	});
 });

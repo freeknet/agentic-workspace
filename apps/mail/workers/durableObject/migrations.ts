@@ -310,4 +310,22 @@ export const mailboxMigrations: Migration[] = [
             );
         `),
 	},
+	{
+		// Labels: any number per conversation, alongside folders (Gmail's labels).
+		name: "17_labels",
+		sql: txn(`
+            CREATE TABLE IF NOT EXISTS labels (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                color TEXT,
+                created_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS email_labels (
+                email_id TEXT NOT NULL,
+                label_id TEXT NOT NULL,
+                PRIMARY KEY (email_id, label_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_email_labels_label ON email_labels (label_id);
+        `),
+	},
 ];
