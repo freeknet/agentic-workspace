@@ -37,6 +37,39 @@ export interface Mailbox {
 	settings?: MailboxSettings;
 }
 
+/** Someone you email or saved: details are what you saved; count/last come from mail. */
+export interface Contact {
+	address: string;
+	name: string | null;
+	phone: string | null;
+	company: string | null;
+	title: string | null;
+	notes: string | null;
+	starred: boolean;
+	/** You saved details about them (not just someone you've emailed). */
+	saved: boolean;
+	/** Messages with them, and the latest one's date. */
+	count: number;
+	last: string | null;
+	/** Ids of their contact groups. */
+	groups: string[];
+}
+
+export interface ContactPatch {
+	name?: string;
+	phone?: string;
+	company?: string;
+	title?: string;
+	notes?: string;
+	starred?: boolean;
+}
+
+export interface ContactGroup {
+	id: string;
+	name: string;
+	members: string[];
+}
+
 /** A label (any number per conversation). Counts are conversations outside Spam and Trash. */
 export interface Label {
 	id: string;

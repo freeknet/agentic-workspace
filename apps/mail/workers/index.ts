@@ -469,6 +469,63 @@ app.get("/api/v1/mailboxes/:mailboxId/folders", async (c: AppContext) => c.json(
 // Recipient suggestions for compose.
 app.get("/api/v1/mailboxes/:mailboxId/contacts", async (c: AppContext) => c.json(await c.var.mailboxStub.getContacts()));
 
+const ContactBody = z.object({
+	name: z.string().max(200).optional(),
+	phone: z.string().max(60).optional(),
+	company: z.string().max(200).optional(),
+	title: z.string().max(200).optional(),
+	notes: z.string().max(5000).optional(),
+	starred: z.boolean().optional(),
+});
+const contactEmail = (raw: string | undefined) => {
+	const email = decodeURIComponent(raw ?? "").trim().toLowerCase();
+	return z.email().max(254).safeParse(email).success ? email : null;
+};
+
+app.put("/api/v1/mailboxes/:mailboxId/contacts/:email", async (c: AppContext) => {
+	const email = contactEmail(c.req.param("email"));
+	if (!email) return c.json({ error: "Not a valid email address" }, 400);
+	await c.var.mailboxStub.saveContact(email, ContactBody.parse(await c.req.json()));
+	return c.json({ status: "saved" });
+});
+
+app.delete("/api/v1/mailboxes/:mailboxId/contacts/:email", async (c: AppContext) => {
+	const email = contactEmail(c.req.param("email"));
+	if (!email) return c.json({ error: "Not a valid email address" }, 400);
+	return (await c.var.mailboxStub.deleteContact(email)) ? c.body(null, 204) : c.json({ error: "Not a saved contact" }, 404);
+});
+
+// Import (vCard, parsed in the browser): many at once.
+app.post("/api/v1/mailboxes/:mailboxId/contacts/import", async (c: AppContext) => {
+	const rows = z.array(ContactBody.extend({ email: z.email().max(254) })).max(2000).parse(await c.req.json());
+	for (const { email, ...rest } of rows) await c.var.mailboxStub.saveContact(email.toLowerCase(), rest);
+	return c.json({ status: "imported", count: rows.length });
+});
+
+const GroupBody = z.object({ name: z.string().trim().min(1).max(80), members: z.array(z.email().max(254)).max(500).optional() });
+
+app.get("/api/v1/mailboxes/:mailboxId/contact-groups", async (c: AppContext) => c.json(await c.var.mailboxStub.listContactGroups()));
+
+app.post("/api/v1/mailboxes/:mailboxId/contact-groups", async (c: AppContext) => {
+	const body = GroupBody.parse(await c.req.json());
+	const group = await c.var.mailboxStub.createContactGroup(body.name, (body.members ?? []).map((m) => m.toLowerCase()));
+	return group ? c.json(group, 201) : c.json({ error: `A group called "${body.name}" already exists` }, 409);
+});
+
+app.patch("/api/v1/mailboxes/:mailboxId/contact-groups/:groupId", async (c: AppContext) => {
+	const body = z
+		.object({ name: z.string().trim().min(1).max(80).optional(), add: z.array(z.email().max(254)).max(500).optional(), remove: z.array(z.string().max(254)).max(500).optional() })
+		.parse(await c.req.json());
+	const result = await c.var.mailboxStub.updateContactGroup(c.req.param("groupId")!, { ...body, add: body.add?.map((m) => m.toLowerCase()) });
+	if (result === "missing") return c.json({ error: "Group not found" }, 404);
+	if (result === "taken") return c.json({ error: `A group called "${body.name}" already exists` }, 409);
+	return c.json({ status: "updated" });
+});
+
+app.delete("/api/v1/mailboxes/:mailboxId/contact-groups/:groupId", async (c: AppContext) =>
+	(await c.var.mailboxStub.deleteContactGroup(c.req.param("groupId")!)) ? c.body(null, 204) : c.json({ error: "Group not found" }, 404),
+);
+
 app.post("/api/v1/mailboxes/:mailboxId/folders", async (c: AppContext) => {
 	const { name } = (await c.req.json()) as { name: string };
 	const slug = slugify(name);

@@ -328,4 +328,31 @@ export const mailboxMigrations: Migration[] = [
             CREATE INDEX IF NOT EXISTS idx_email_labels_label ON email_labels (label_id);
         `),
 	},
+	{
+		// Contacts: details you save about people, and groups to email at once.
+		name: "18_contacts",
+		sql: txn(`
+            CREATE TABLE IF NOT EXISTS contacts (
+                email TEXT PRIMARY KEY,
+                name TEXT,
+                phone TEXT,
+                company TEXT,
+                title TEXT,
+                notes TEXT,
+                starred INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS contact_groups (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                created_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS contact_group_members (
+                group_id TEXT NOT NULL,
+                email TEXT NOT NULL,
+                PRIMARY KEY (group_id, email)
+            );
+        `),
+	},
 ];

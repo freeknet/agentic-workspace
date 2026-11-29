@@ -243,7 +243,7 @@ function DrivePicker({ onClose, onPick }: { onClose: () => void; onPick: (item: 
 		enabled: !!q.trim(),
 	});
 	const items = (q.trim() ? search.data?.items : listing.data?.items) ?? [];
-	const loading = q.trim() ? search.isLoading : listing.isLoading;
+	const loading = q.trim() ? search.isPending : listing.isPending;
 
 	return (
 		<Dialog open onClose={onClose} fullWidth maxWidth="sm">

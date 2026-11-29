@@ -79,6 +79,7 @@ import { prefetchForOffline } from "~/lib/offline";
 import LabelOutlinedIcon from "@mui/icons-material/LabelOutlined";
 import LabelOffOutlinedIcon from "@mui/icons-material/LabelOffOutlined";
 import { LabelChip, LabelMenu, labelColor, useLabelActions, useLabels } from "~/components/Labels";
+import CloudOffOutlinedIcon from "@mui/icons-material/CloudOffOutlined";
 
 const FOLDER_EMPTY_STATES: Record<
 	string,
@@ -259,7 +260,7 @@ export default function EmailListRoute() {
 		[folder, page, pageSize],
 	);
 
-	const { data: emailData, isFetching: isRefreshing } = useEmails(mailboxId, params, {
+	const { data: emailData, isFetching: isRefreshing, isPending: noDataYet, fetchStatus } = useEmails(mailboxId, params, {
 		refetchInterval: refreshSeconds > 0 ? refreshSeconds * 1000 : undefined,
 	});
 
@@ -1168,7 +1169,12 @@ export default function EmailListRoute() {
 				}}
 			>
 				<PullIndicator pull={pull} busy={pulling} />
-				{isRefreshing && emails.length === 0 ? (
+				{noDataYet && fetchStatus === "paused" ? (
+					// Offline, and this folder was never opened here: nothing saved to show.
+					<Box sx={{ py: 8 }}>
+						<EmptyState icon={<CloudOffOutlinedIcon />} title="Not saved for offline" body="This folder hasn't been opened on this device yet. It will load when you're back online." />
+					</Box>
+				) : (isRefreshing || noDataYet) && emails.length === 0 ? (
 					<EmailListSkeleton />
 				) : emails.length > 0 ? (
 					<TransitionGroup component={null}>

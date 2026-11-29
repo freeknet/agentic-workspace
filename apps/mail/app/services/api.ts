@@ -2,7 +2,7 @@
 // Licensed under the Apache 2.0 license found in the LICENSE file or at:
 //     https://opensource.org/licenses/Apache-2.0
 
-import type { Email, Folder, Label, Mailbox, QueuedSend } from "~/types";
+import type { Contact, ContactGroup, ContactPatch, Email, Folder, Label, Mailbox, QueuedSend } from "~/types";
 import { canQueue, queueChange } from "~/lib/offline";
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -160,8 +160,18 @@ interface EmailListResponse {
 // ---------- API client ----------
 
 const api = {
-	getContacts: (mailboxId: string) =>
-		get<Array<{ address: string; count: number; last: string }>>(`/api/v1/mailboxes/${encodeURIComponent(mailboxId)}/contacts`),
+	getContacts: (mailboxId: string) => get<Contact[]>(`/api/v1/mailboxes/${encodeURIComponent(mailboxId)}/contacts`),
+	saveContact: (mailboxId: string, email: string, patch: ContactPatch) =>
+		put<void>(`/api/v1/mailboxes/${encodeURIComponent(mailboxId)}/contacts/${encodeURIComponent(email)}`, patch),
+	deleteContact: (mailboxId: string, email: string) => del<void>(`/api/v1/mailboxes/${encodeURIComponent(mailboxId)}/contacts/${encodeURIComponent(email)}`),
+	importContacts: (mailboxId: string, people: Array<ContactPatch & { email: string }>) =>
+		post<{ count: number }>(`/api/v1/mailboxes/${encodeURIComponent(mailboxId)}/contacts/import`, people),
+	listContactGroups: (mailboxId: string) => get<ContactGroup[]>(`/api/v1/mailboxes/${encodeURIComponent(mailboxId)}/contact-groups`),
+	createContactGroup: (mailboxId: string, name: string, members: string[] = []) =>
+		post<ContactGroup>(`/api/v1/mailboxes/${encodeURIComponent(mailboxId)}/contact-groups`, { name, members }),
+	updateContactGroup: (mailboxId: string, id: string, patch: { name?: string; add?: string[]; remove?: string[] }) =>
+		request<void>(`/api/v1/mailboxes/${encodeURIComponent(mailboxId)}/contact-groups/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
+	deleteContactGroup: (mailboxId: string, id: string) => del<void>(`/api/v1/mailboxes/${encodeURIComponent(mailboxId)}/contact-groups/${id}`),
 	// Push notifications (installed app)
 	getPushConfig: () => get<{ publicKey: string | null }>("/api/v1/push"),
 	savePushSubscription: (mailboxId: string, subscription: PushSubscriptionJSON) =>

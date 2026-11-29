@@ -13,6 +13,7 @@ import ContactsOutlinedIcon from "@mui/icons-material/ContactsOutlined";
 import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
 import { canPickContacts, pickContacts } from "~/shell/device";
+import GroupOutlinedIcon from "@mui/icons-material/GroupOutlined";
 
 const LOOKS_LIKE_EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 
@@ -48,11 +49,16 @@ export function RecipientField({
 	label: string;
 }) {
 	const { data: contacts = [] } = useContacts(mailboxId);
+	const { data: groups = [] } = useQuery({ queryKey: ["contact-groups", mailboxId], queryFn: () => api.listContactGroups(mailboxId!), enabled: !!mailboxId, staleTime: 5 * 60_000 });
+	/** A group in the suggestions is "@group:<id>"; choosing it adds everyone in it. */
+	const GROUP = "@group:";
+	const expand = (list: string[]) => list.flatMap((v) => (v.startsWith(GROUP) ? (groups.find((g) => g.id === v.slice(GROUP.length))?.members ?? []) : [v]));
 	const [input, setInput] = useState("");
 	const [phoneContacts, setPhoneContacts] = useState(false);
 	useEffect(() => setPhoneContacts(canPickContacts()), []);
 	const chips = splitEmailList(value);
-	const set = (list: string[]) => {
+	const set = (raw: string[]) => {
+		const list = expand(raw);
 		const seen = new Set<string>();
 		onChange(list.map((s) => s.trim()).filter((s) => s && !seen.has(s.toLowerCase()) && seen.add(s.toLowerCase())).join(", "));
 	};
@@ -67,7 +73,14 @@ export function RecipientField({
 		const t = q.trim().toLowerCase();
 		if (!t) return [];
 		const chosen = new Set(chips.map((c) => c.toLowerCase()));
-		return contacts.map((c) => c.address).filter((a) => a.includes(t) && !chosen.has(a)).slice(0, 8);
+		const people = contacts
+			.filter((c) => !chosen.has(c.address) && (c.address.includes(t) || !!c.name?.toLowerCase().includes(t)))
+			// Starred and saved people first, as Gmail favours your contacts.
+			.sort((a, b) => Number(b.starred) - Number(a.starred) || Number(b.saved) - Number(a.saved))
+			.map((c) => c.address)
+			.slice(0, 8);
+		const matchedGroups = groups.filter((g) => g.members.length && g.name.toLowerCase().includes(t)).map((g) => `${GROUP}${g.id}`);
+		return [...matchedGroups.slice(0, 3), ...people];
 	};
 
 	return (
@@ -108,17 +121,36 @@ export function RecipientField({
 			}
 			renderOption={(props, address) => {
 				const { key, ...rest } = props as typeof props & { key: string };
+				if (address.startsWith(GROUP)) {
+					const g = groups.find((x) => x.id === address.slice(GROUP.length));
+					return (
+						<Box component="li" key={key} {...rest} sx={{ display: "flex", gap: 1.5, alignItems: "center" }}>
+							<Avatar sx={{ width: 28, height: 28, bgcolor: "primary.main", color: "#fff" }}>
+								<GroupOutlinedIcon sx={{ fontSize: 16 }} />
+							</Avatar>
+							<Box sx={{ minWidth: 0 }}>
+								<Typography variant="body2" noWrap>
+									{g?.name}
+								</Typography>
+								<Typography variant="caption" color="text.secondary">
+									Group · {g?.members.length} {g?.members.length === 1 ? "person" : "people"}
+								</Typography>
+							</Box>
+						</Box>
+					);
+				}
 				const c = contacts.find((x) => x.address === address);
 				return (
 					<Box component="li" key={key} {...rest} sx={{ display: "flex", gap: 1.5, alignItems: "center" }}>
 						<Avatar sx={{ width: 28, height: 28, fontSize: 13, bgcolor: avatarColor(address), color: "#fff" }}>{address.charAt(0).toUpperCase()}</Avatar>
 						<Box sx={{ minWidth: 0 }}>
 							<Typography variant="body2" noWrap>
-								{address}
+								{c?.name || address}
 							</Typography>
 							{c && (
-								<Typography variant="caption" color="text.secondary">
-									{c.count} message{c.count === 1 ? "" : "s"}
+								<Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+									{c.name ? `${address} · ` : ""}
+									{c.count ? `${c.count} message${c.count === 1 ? "" : "s"}` : "Contact"}
 								</Typography>
 							)}
 						</Box>

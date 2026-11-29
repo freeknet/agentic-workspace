@@ -40,6 +40,7 @@ import StarBorderIcon from "@mui/icons-material/StarBorder";
 import ScheduleSendOutlinedIcon from "@mui/icons-material/ScheduleSendOutlined";
 import LabelIcon from "@mui/icons-material/LabelOutlined";
 import { LabelDialog, labelColor, useLabels } from "~/components/Labels";
+import ContactsOutlinedIcon from "@mui/icons-material/ContactsOutlined";
 
 const FOLDER_ICONS: Record<string, React.ReactNode> = {
 	[Folders.INBOX]: <InboxOutlinedIcon />,
@@ -219,6 +220,16 @@ export default function Sidebar() {
 					))}
 				</List>
 				<List aria-label="More" disablePadding sx={{ mt: 1 }}>
+					<SidebarItem
+						icon={<ContactsOutlinedIcon />}
+						color="#1a73e8"
+						label="Contacts"
+						selected={pathname.endsWith("/contacts")}
+						onClick={() => {
+							closeSidebar();
+							navigate(`/mailbox/${mailboxId}/contacts`);
+						}}
+					/>
 					<SidebarItem
 						icon={<SettingsOutlinedIcon />}
 						color="#24c1e0"

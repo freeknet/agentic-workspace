@@ -24,6 +24,43 @@ import { FREE_NEURONS_PER_DAY, neuronsFor } from "../../shared/ai-models";
  * optionally within one column. Words are quoted, so FTS5 syntax characters
  * typed by the user are searched for literally instead of parsed.
  */
+interface SavedContact {
+	email: string;
+	name: string | null;
+	phone: string | null;
+	company: string | null;
+	title: string | null;
+	notes: string | null;
+	starred: number;
+	created_at: number;
+	updated_at: number;
+}
+
+export interface ContactPatch {
+	name?: string;
+	phone?: string;
+	company?: string;
+	title?: string;
+	notes?: string;
+	starred?: boolean;
+}
+
+function contactRow(address: string, c: SavedContact | undefined, groups: string[] | undefined, count: number, last: string | null) {
+	return {
+		address,
+		count,
+		last,
+		name: c?.name ?? null,
+		phone: c?.phone ?? null,
+		company: c?.company ?? null,
+		title: c?.title ?? null,
+		notes: c?.notes ?? null,
+		starred: !!c?.starred,
+		saved: !!c,
+		groups: groups ?? [],
+	};
+}
+
 export function ftsTerms(text: string | undefined, column?: string): string {
 	if (!text) return "";
 	const words = text
@@ -1432,10 +1469,89 @@ export class MailboxDO extends DurableObject<Env> {
 		}
 		for (const a of own) seen.delete(a);
 		// People you've written to count double; then recency breaks ties.
-		return [...seen.values()]
+		const people = [...seen.values()]
 			.sort((a, b) => b.sent * 2 + b.count - (a.sent * 2 + a.count) || b.last.localeCompare(a.last))
-			.slice(0, limit)
-			.map(({ address, count, last }) => ({ address, count, last }));
+			.slice(0, limit);
+
+		// Saved details (and saved people you haven't emailed yet), and groups.
+		const saved = new Map(
+			([...this.ctx.storage.sql.exec("SELECT * FROM contacts")] as unknown as SavedContact[]).map((c) => [c.email, c]),
+		);
+		const groupsOf = new Map<string, string[]>();
+		for (const m of [...this.ctx.storage.sql.exec("SELECT group_id, email FROM contact_group_members")] as Array<{ group_id: string; email: string }>) {
+			groupsOf.set(m.email, [...(groupsOf.get(m.email) ?? []), m.group_id]);
+		}
+		const out = people.map(({ address, count, last }) => contactRow(address, saved.get(address), groupsOf.get(address), count, last));
+		const listed = new Set(people.map((p) => p.address));
+		for (const [address, c] of saved) if (!listed.has(address)) out.push(contactRow(address, c, groupsOf.get(address), 0, null));
+		return out;
+	}
+
+	/** Saves details about a person (creating them if new); empty strings clear a field. */
+	async saveContact(email: string, patch: ContactPatch) {
+		const now = Date.now();
+		const prev = ([...this.ctx.storage.sql.exec("SELECT * FROM contacts WHERE email = ?1", email)] as unknown as SavedContact[])[0];
+		const v = (k: keyof ContactPatch) => (patch[k] === undefined ? (prev?.[k] ?? null) : patch[k] === "" ? null : patch[k]);
+		this.ctx.storage.sql.exec(
+			`INSERT INTO contacts (email, name, phone, company, title, notes, starred, created_at, updated_at)
+			 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)
+			 ON CONFLICT(email) DO UPDATE SET name = ?2, phone = ?3, company = ?4, title = ?5, notes = ?6, starred = ?7, updated_at = ?8`,
+			email,
+			v("name"),
+			v("phone"),
+			v("company"),
+			v("title"),
+			v("notes"),
+			patch.starred === undefined ? (prev?.starred ?? 0) : patch.starred ? 1 : 0,
+			now,
+		);
+	}
+
+	/** Forgets what you saved about someone (their mail stays). */
+	async deleteContact(email: string): Promise<boolean> {
+		const had = [...this.ctx.storage.sql.exec("SELECT 1 FROM contacts WHERE email = ?1", email)].length > 0;
+		this.ctx.storage.sql.exec("DELETE FROM contacts WHERE email = ?1", email);
+		this.ctx.storage.sql.exec("DELETE FROM contact_group_members WHERE email = ?1", email);
+		return had;
+	}
+
+	async listContactGroups() {
+		const groups = [...this.ctx.storage.sql.exec("SELECT id, name FROM contact_groups ORDER BY name COLLATE NOCASE")] as Array<{ id: string; name: string }>;
+		const members = [...this.ctx.storage.sql.exec("SELECT group_id, email FROM contact_group_members ORDER BY email")] as Array<{ group_id: string; email: string }>;
+		return groups.map((g) => ({ ...g, members: members.filter((m) => m.group_id === g.id).map((m) => m.email) }));
+	}
+
+	/** null when the name is taken. */
+	async createContactGroup(name: string, members: string[] = []) {
+		const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+		try {
+			this.ctx.storage.sql.exec("INSERT INTO contact_groups (id, name, created_at) VALUES (?1, ?2, ?3)", id, name, Date.now());
+		} catch (e) {
+			if (e instanceof Error && e.message.includes("UNIQUE")) return null;
+			throw e;
+		}
+		for (const m of members) this.ctx.storage.sql.exec("INSERT OR IGNORE INTO contact_group_members (group_id, email) VALUES (?1, ?2)", id, m);
+		return { id, name, members: [...new Set(members)] };
+	}
+
+	async updateContactGroup(id: string, patch: { name?: string; add?: string[]; remove?: string[] }): Promise<"ok" | "missing" | "taken"> {
+		if (![...this.ctx.storage.sql.exec("SELECT 1 FROM contact_groups WHERE id = ?1", id)].length) return "missing";
+		try {
+			if (patch.name !== undefined) this.ctx.storage.sql.exec("UPDATE contact_groups SET name = ?2 WHERE id = ?1", id, patch.name);
+		} catch (e) {
+			if (e instanceof Error && e.message.includes("UNIQUE")) return "taken";
+			throw e;
+		}
+		for (const m of patch.add ?? []) this.ctx.storage.sql.exec("INSERT OR IGNORE INTO contact_group_members (group_id, email) VALUES (?1, ?2)", id, m);
+		for (const m of patch.remove ?? []) this.ctx.storage.sql.exec("DELETE FROM contact_group_members WHERE group_id = ?1 AND email = ?2", id, m);
+		return "ok";
+	}
+
+	async deleteContactGroup(id: string): Promise<boolean> {
+		const had = [...this.ctx.storage.sql.exec("SELECT 1 FROM contact_groups WHERE id = ?1", id)].length > 0;
+		this.ctx.storage.sql.exec("DELETE FROM contact_group_members WHERE group_id = ?1", id);
+		this.ctx.storage.sql.exec("DELETE FROM contact_groups WHERE id = ?1", id);
+		return had;
 	}
 
 	/** Saves (or refreshes) a browser's push subscription. */
