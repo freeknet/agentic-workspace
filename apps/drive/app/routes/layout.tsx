@@ -363,7 +363,7 @@ function Shell() {
 				<SidebarFrame open={mobileOpen} onClose={() => setMobileOpen(false)}>
 					<SidebarContents createTarget={createTarget} onNavigate={() => setMobileOpen(false)} />
 				</SidebarFrame>
-				<Box component="main" sx={{ flex: 1, minWidth: 0, display: "flex", pr: { md: 2 }, pb: { xs: `${NAV_BAR_HEIGHT}px`, md: 2 } }}>
+				<Box component="main" sx={{ flex: 1, minWidth: 0, display: "flex", pr: { md: 2 }, pb: { xs: `calc(${NAV_BAR_HEIGHT}px + env(safe-area-inset-bottom, 0px))`, md: 2 } }}>
 					<Outlet />
 				</Box>
 			</Box>

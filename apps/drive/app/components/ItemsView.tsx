@@ -269,7 +269,7 @@ export function ItemsView({ items, mode, parentId, empty }: { items: Item[]; mod
 							<Typography noWrap sx={{ flex: 1, fontSize: 14, fontWeight: 500 }}>
 								{f.name}
 							</Typography>
-							{f.starred ? <StarIcon sx={{ fontSize: 16, color: "text.secondary" }} /> : null}
+							{f.starred ? <StarIcon sx={{ fontSize: 16, color: "text.secondary", flexShrink: 0 }} /> : null}
 							<IconButton size="small" aria-label={`More actions for ${f.name}`} onClick={(e) => openMoreMenu(f, e)}>
 								<MoreVertIcon fontSize="small" />
 							</IconButton>
@@ -372,10 +372,13 @@ export function ItemsView({ items, mode, parentId, empty }: { items: Item[]; mod
 								<Stack direction="row" spacing={2} sx={{ alignItems: "center", minWidth: 0 }}>
 									<ItemIcon item={item} />
 									<Box sx={{ minWidth: 0 }}>
-										<Typography noWrap sx={{ fontSize: 14, fontWeight: 500 }} title={item.name}>
-											{item.name}
-											{item.starred ? <StarIcon sx={{ fontSize: 14, ml: 0.75, verticalAlign: "-2px", color: "text.secondary" }} /> : null}
-										</Typography>
+										{/* The star stays visible however long the name: it sits beside the truncated text, not in it. */}
+										<Box sx={{ display: "flex", alignItems: "center", gap: 0.75, minWidth: 0 }}>
+											<Typography noWrap sx={{ fontSize: 14, fontWeight: 500, minWidth: 0 }} title={item.name}>
+												{item.name}
+											</Typography>
+											{item.starred ? <StarIcon aria-label="Starred" sx={{ fontSize: 14, flexShrink: 0, color: "text.secondary" }} /> : null}
+										</Box>
 										{(mode === "search" || mode === "recent" || mode === "starred") && (
 											<Typography variant="caption" noWrap sx={{ color: "text.secondary", display: "block" }}>
 												in {item.parent_name ?? "My Drive"}

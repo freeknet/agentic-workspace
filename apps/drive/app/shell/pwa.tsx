@@ -11,6 +11,10 @@ import Tooltip from "@mui/material/Tooltip";
 import { useColorScheme } from "@mui/material/styles";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router";
+import { NAV_BAR_HEIGHT } from "./NavBar";
+
+/** Phones: notices sit above the bottom navigation bar, not on it. */
+const ABOVE_NAV = { bottom: { xs: `calc(${NAV_BAR_HEIGHT + 8}px + env(safe-area-inset-bottom, 0px))`, md: 24 } } as const;
 
 /** Title-bar colours: theme.ts `background.default` for each scheme. */
 const THEME_COLOR = { light: "#f8fafd", dark: "#1b1b1b" } as const;
@@ -220,6 +224,7 @@ export function PwaSupport({ name, shareLanding, offlineMessage }: { name: strin
 				open={!!waiting || stale}
 				message={`A new version of ${name} is ready`}
 				anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
+				sx={ABOVE_NAV}
 				action={
 					<>
 						<Button
@@ -251,6 +256,7 @@ export function PwaSupport({ name, shareLanding, offlineMessage }: { name: strin
 				open={offline && !waiting && !stale}
 				message={offlineMessage ?? "You're offline. Changes won't save until you reconnect."}
 				anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
+				sx={ABOVE_NAV}
 			/>
 		</>
 	);

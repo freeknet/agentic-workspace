@@ -19,6 +19,7 @@ import { fileKind, formatBytes, KIND_STYLE } from "~/lib/format";
 import { cancel, clearFinished, useUploads } from "~/lib/uploads";
 import { useDrive } from "./DriveProvider";
 import { useWakeLock } from "~/shell/device";
+import { NAV_BAR_HEIGHT } from "~/shell/NavBar";
 
 /** Bottom-right upload tray, like Drive's. */
 export function UploadPanel() {
@@ -55,7 +56,7 @@ export function UploadPanel() {
 	const sentBytes = active.reduce((n, u) => n + u.sent, 0);
 
 	return (
-		<Paper elevation={6} sx={{ position: "fixed", right: { xs: 8, sm: 24 }, bottom: 0, width: "min(360px, calc(100vw - 16px))", borderRadius: "16px 16px 0 0", overflow: "hidden", zIndex: (t) => t.zIndex.snackbar - 1 }}>
+		<Paper elevation={6} sx={{ position: "fixed", right: { xs: 8, sm: 24 }, bottom: { xs: `calc(${NAV_BAR_HEIGHT}px + env(safe-area-inset-bottom, 0px))`, md: 0 }, width: "min(360px, calc(100vw - 16px))", borderRadius: "16px 16px 0 0", overflow: "hidden", zIndex: (t) => t.zIndex.snackbar - 1 }}>
 			<Stack direction="row" sx={{ alignItems: "center", pl: 2.5, pr: 1, py: 1, bgcolor: "background.default" }}>
 				<Typography role="status" sx={{ flex: 1, fontWeight: 500 }}>
 					{title}
