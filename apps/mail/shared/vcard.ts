@@ -12,8 +12,8 @@ export interface VCardPerson {
 	notes?: string;
 }
 
-const unescape = (s: string) => s.replace(/\\n/gi, "\n").replace(/\\([,;\\])/g, "$1").trim();
-const escape = (s: string) => s.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/([,;])/g, "\\$1");
+const unescapeValue = (s: string) => s.replace(/\\n/gi, "\n").replace(/\\([,;\\])/g, "$1").trim();
+const escapeValue = (s: string) => s.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/([,;])/g, "\\$1");
 
 /** Every person with an email address in a .vcf file (a person with two addresses appears twice). */
 export function parseVCards(text: string): VCardPerson[] {
@@ -33,17 +33,17 @@ export function parseVCards(text: string): VCardPerson[] {
 			for (const email of card.emails) out.push({ email, ...(name ? { name } : {}), ...(card.phone ? { phone: card.phone } : {}), ...(card.company ? { company: card.company } : {}), ...(card.title ? { title: card.title } : {}), ...(card.notes ? { notes: card.notes } : {}) });
 			card = null;
 		} else if (prop === "EMAIL") {
-			const e = unescape(value).toLowerCase();
+			const e = unescapeValue(value).toLowerCase();
 			if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && !card.emails.includes(e)) card.emails.push(e);
-		} else if (prop === "FN") card.name = unescape(value);
+		} else if (prop === "FN") card.name = unescapeValue(value);
 		else if (prop === "N" && !card.given) {
 			// Family;Given;Middle;Prefix;Suffix → "Given Family"
-			const [family = "", given = ""] = value.split(/(?<!\\);/).map(unescape);
+			const [family = "", given = ""] = value.split(/(?<!\\);/).map(unescapeValue);
 			card.given = [given, family].filter(Boolean).join(" ") || undefined;
-		} else if (prop === "TEL" && !card.phone) card.phone = unescape(value).replace(/^tel:/i, "");
-		else if (prop === "ORG" && !card.company) card.company = unescape(value.split(/(?<!\\);/)[0]);
-		else if (prop === "TITLE" && !card.title) card.title = unescape(value);
-		else if (prop === "NOTE" && !card.notes) card.notes = unescape(value);
+		} else if (prop === "TEL" && !card.phone) card.phone = unescapeValue(value).replace(/^tel:/i, "");
+		else if (prop === "ORG" && !card.company) card.company = unescapeValue(value.split(/(?<!\\);/)[0]);
+		else if (prop === "TITLE" && !card.title) card.title = unescapeValue(value);
+		else if (prop === "NOTE" && !card.notes) card.notes = unescapeValue(value);
 	}
 	return out;
 }
@@ -59,13 +59,13 @@ export function buildVCards(people: VCardPerson[]): string {
 			return [
 				"BEGIN:VCARD",
 				"VERSION:3.0",
-				`FN:${escape(name)}`,
-				`N:${escape(family)};${escape(given)};;;`,
+				`FN:${escapeValue(name)}`,
+				`N:${escapeValue(family)};${escapeValue(given)};;;`,
 				`EMAIL;TYPE=INTERNET:${p.email}`,
-				...(p.phone ? [`TEL:${escape(p.phone)}`] : []),
-				...(p.company ? [`ORG:${escape(p.company)}`] : []),
-				...(p.title ? [`TITLE:${escape(p.title)}`] : []),
-				...(p.notes ? [`NOTE:${escape(p.notes)}`] : []),
+				...(p.phone ? [`TEL:${escapeValue(p.phone)}`] : []),
+				...(p.company ? [`ORG:${escapeValue(p.company)}`] : []),
+				...(p.title ? [`TITLE:${escapeValue(p.title)}`] : []),
+				...(p.notes ? [`NOTE:${escapeValue(p.notes)}`] : []),
 				"END:VCARD",
 			].join("\r\n");
 		})

@@ -1,0 +1,43 @@
+{
+	"$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+	"files": {
+		"includes": ["app/**", "workers/**", "shared/**", "test/**", "!**/*.d.ts", "!worker-configuration.d.ts"]
+	},
+	"formatter": { "enabled": false },
+	"assist": { "enabled": false },
+	"linter": {
+		"enabled": true,
+		"rules": {
+			"preset": "none",
+			"correctness": {
+				"useHookAtTopLevel": "error",
+				"useExhaustiveDependencies": "warn",
+				"noUnusedImports": "error",
+				"noUnusedVariables": "warn",
+				"noUnreachable": "error",
+				"noConstantCondition": "error",
+				"noInvalidUseBeforeDeclaration": "error",
+				"noSwitchDeclarations": "error",
+				"useJsxKeyInIterable": "error",
+				"noChildrenProp": "error"
+			},
+			"suspicious": {
+				"noDoubleEquals": "error",
+				"noDuplicateObjectKeys": "error",
+				"noDuplicateCase": "error",
+				"noFallthroughSwitchClause": "error",
+				"noRedeclare": "error",
+				"noSelfCompare": "error",
+				"noDebugger": "error",
+				"noShadowRestrictedNames": "error",
+				"noDuplicateJsxProps": "error",
+				"noArrayIndexKey": "off",
+				"noExplicitAny": "off"
+			},
+			"security": {
+				"noDangerouslySetInnerHtmlWithChildren": "error",
+				"noBlankTarget": "error"
+			}
+		}
+	}
+}

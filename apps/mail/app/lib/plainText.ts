@@ -8,7 +8,7 @@
 const LOOKS_LIKE_HTML =
 	/<(?:html|body|head|p|div|br|table|tr|td|th|img|a|ul|ol|li|h[1-6]|blockquote|span|strong|b|em|i|pre|code|style|hr)\b[^>]*>/i;
 
-const escape = (text: string) =>
+const escapeHtmlText = (text: string) =>
 	text
 		.replace(/&/g, "&amp;")
 		.replace(/</g, "&lt;")
@@ -48,7 +48,7 @@ export function plainTextToHtml(body: string): string {
 			const lines = block.split("\n");
 			const quoted = lines.every((line) => line.trimStart().startsWith(">"));
 			const source = quoted ? lines.map((line) => line.replace(/^\s*>\s?/, "")).join("\n") : block;
-			const html = linkify(escape(source)).replace(/\n/g, "<br>");
+			const html = linkify(escapeHtmlText(source)).replace(/\n/g, "<br>");
 			return quoted ? `<blockquote>${html}</blockquote>` : `<p>${html}</p>`;
 		})
 		.join("\n");

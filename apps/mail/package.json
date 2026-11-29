@@ -27,7 +27,8 @@
 		"dev": "react-router dev",
 		"preview": "npm run build && vite preview",
 		"typecheck": "npm run cf-typegen && react-router typegen && tsc -b && tsc -p test/tsconfig.json",
-		"test": "vitest run"
+		"test": "vitest run",
+		"lint": "biome lint"
 	},
 	"dependencies": {
 		"@ai-sdk/provider": "4.0.35",
@@ -99,6 +100,7 @@
 		"@tiptap/extension-text": "3.32.2"
 	},
 	"devDependencies": {
+		"@biomejs/biome": "2.6.7",
 		"@cloudflare/vite-plugin": "1.67.0",
 		"@cloudflare/vitest-plugin": "1.5.1",
 		"@react-router/dev": "8.5.1",

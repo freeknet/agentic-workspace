@@ -11,7 +11,7 @@ import Stack from "@mui/material/Stack";
 import { ThemeProvider } from "@mui/material/styles";
 import Typography from "@mui/material/Typography";
 import CloudOffIcon from "@mui/icons-material/CloudOffOutlined";
-import { MutationCache, QueryClient, QueryClientProvider, useIsFetching, useIsMutating } from "@tanstack/react-query";
+import { MutationCache, QueryClient, useIsFetching, useIsMutating } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import {
 	isRouteErrorResponse,
