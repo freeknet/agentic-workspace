@@ -371,6 +371,15 @@ export default function EmailPanel({ emailId }: { emailId: string }) {
 				subject={email.subject}
 				messageCount={allMessages.length}
 				showThreadCount={hasThread}
+				muted={email.muted}
+				allExpanded={allMessages.every((m) => expandedMessages.has(m.id))}
+				onToggleAll={() => {
+					const all = allMessages.every((m) => expandedMessages.has(m.id));
+					// Collapse keeps the newest open, as Gmail does.
+					const last = allMessages.at(-1);
+					setExpandedMessages(all ? new Set(last ? [last.id] : []) : new Set(allMessages.map((m) => m.id)));
+					setShowAllMessages(!all);
+				}}
 			/>
 
 			{mailboxId && allMessages.filter((m) => m.delivery_status === "queued").map((m) => (

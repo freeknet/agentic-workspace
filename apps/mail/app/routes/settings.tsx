@@ -40,6 +40,8 @@ import { usePushNotifications } from "~/lib/push";
 import { useUIStore } from "~/hooks/useUIStore";
 import QuickreplyOutlinedIcon from "@mui/icons-material/QuickreplyOutlined";
 import { TemplatesSettings } from "~/components/Templates";
+import FilterAltOutlinedIcon from "@mui/icons-material/FilterAltOutlined";
+import { FiltersSettings } from "~/components/Filters";
 
 // Placeholder shown in the textarea when no custom prompt is set.
 // The authoritative default prompt lives in workers/agent/index.ts (DEFAULT_SYSTEM_PROMPT).
@@ -216,6 +218,7 @@ const SETTINGS_SECTIONS: [string, string][] = [
 	["Behaviour", "#4285f4"],
 	["Notifications", "#ea4335"],
 	["Signature", "#fa7b17"],
+	["Filters", "#34a853"],
 	["Templates", "#a142f4"],
 	["Vacation auto-reply", "#fbbc04"],
 	["Forwarding", "#a142f4"],
@@ -534,6 +537,10 @@ export default function SettingsRoute() {
 							slotProps={{ htmlInput: { "aria-label": "Signature" } }}
 						/>
 					</Box>
+				</Section>
+
+				<Section icon={<FilterAltOutlinedIcon fontSize="small" sx={{ color: "#34a853" }} />} title="Filters">
+					<FiltersSettings mailboxId={mailboxId} />
 				</Section>
 
 				<Section icon={<QuickreplyOutlinedIcon fontSize="small" sx={{ color: "#a142f4" }} />} title="Templates">

@@ -120,3 +120,41 @@ describe("Mute and mark all read", () => {
 		expect((await list("inbox")).every((e) => e.read)).toBe(true);
 	});
 });
+
+describe("Filters", () => {
+	const put = (settings: unknown): RequestInit => ({ method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ settings }) });
+	beforeEach(async () => {
+		await createMailbox();
+	});
+
+	it("files matching new mail: skip inbox, read, star", async () => {
+		const res = await api(base, put({ fromName: "Test", filters: [{ id: "f1", from: "deals.test", actions: { archive: true, markRead: true, star: true } }] }));
+		expect(res.status).toBe(200);
+		await deliver(mime({ subject: "Sale!", from: "Shop <news@deals.test>" }));
+		await deliver(mime({ subject: "Hello", from: "Pat <pat@friend.test>" }));
+		expect((await list("inbox")).map((e) => e.subject)).toEqual(["Hello"]);
+		const [archived] = await list("archive");
+		expect(archived.subject).toBe("Sale!");
+		expect(archived.read).toBe(true);
+		const full = (await (await api(`${base}/emails/${archived.id}`)).json()) as { starred: boolean };
+		expect(full.starred).toBe(true);
+	});
+
+	it("deletes to Trash and ignores filters with no criteria", async () => {
+		await api(base, put({ filters: [{ id: "t", subject: "unsubscribe me", actions: { trash: true } }, { id: "empty", actions: { trash: true } }] }));
+		await deliver(mime({ subject: "Please unsubscribe me now" }));
+		await deliver(mime({ subject: "Keep" }));
+		expect((await list("inbox")).map((e) => e.subject)).toEqual(["Keep"]);
+		expect(await list("trash")).toHaveLength(1);
+	});
+
+	it("applies a filter to mail already in the inbox", async () => {
+		await deliver(mime({ subject: "Receipt 1", from: "Store <bills@store.test>" }));
+		await deliver(mime({ subject: "Receipt 2", from: "Store <bills@store.test>" }));
+		await deliver(mime({ subject: "Other" }));
+		const r = (await (await api(`${base}/filters/apply`, post({ id: "x", from: "store.test", actions: { archive: true } }))).json()) as { matched: number };
+		expect(r.matched).toBe(2);
+		expect((await list("inbox")).map((e) => e.subject)).toEqual(["Other"]);
+		expect((await api(`${base}/filters/apply`, post({ id: "bad", actions: { archive: "yes" } }))).status).toBe(400);
+	});
+});

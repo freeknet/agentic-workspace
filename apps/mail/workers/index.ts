@@ -12,6 +12,7 @@ import { verifySvixSignature } from "./lib/svix";
 import type { AutoReplySettings } from "./durableObject/autoreply";
 import { isAgentModel } from "../shared/ai-models";
 import { Folders, STARRED_VIEW } from "../shared/folders";
+import type { MailFilter } from "../shared/filters";
 import {
 	validateSender,
 	SenderValidationError,
@@ -29,6 +30,22 @@ type AppContext = Context<MailboxContext>;
 
 // -- Request body schemas (kept for validation) ---------------------
 
+const FilterSchema = z.object({
+	id: z.string().min(1).max(64),
+	from: z.string().max(320).optional(),
+	to: z.string().max(320).optional(),
+	subject: z.string().max(500).optional(),
+	hasWords: z.string().max(500).optional(),
+	hasAttachment: z.boolean().optional(),
+	actions: z.object({
+		archive: z.boolean().optional(),
+		markRead: z.boolean().optional(),
+		star: z.boolean().optional(),
+		moveTo: z.string().max(64).optional(),
+		trash: z.boolean().optional(),
+	}),
+});
+
 // B13: settings were stored as arbitrary JSON. Unknown keys are dropped.
 const MailboxSettingsSchema = z.object({
 	fromName: z.string().max(200).optional(),
@@ -42,6 +59,8 @@ const MailboxSettingsSchema = z.object({
 		endsAt: z.union([z.iso.datetime({ offset: true }), z.literal("")]).optional(),
 	}).optional(),
 	agentSystemPrompt: z.string().max(20_000).optional(),
+	/** Filters run on arriving mail (shared/filters.ts). */
+	filters: z.array(FilterSchema).max(100).optional(),
 	/** Canned replies for compose: plain text, like the signature. */
 	templates: z.array(z.object({
 		id: z.string().min(1).max(64),
@@ -365,6 +384,12 @@ app.post("/api/v1/mailboxes/:mailboxId/emails/:id/unmute", async (c: AppContext)
 	return ok ? c.json({ status: "unmuted" }) : c.json({ error: "Email not found" }, 404);
 });
 
+app.post("/api/v1/mailboxes/:mailboxId/filters/apply", async (c: AppContext) => {
+	const filter = FilterSchema.parse(await c.req.json());
+	const matched = await (c.var.mailboxStub as any).applyFilterToInbox(filter);
+	return c.json({ status: "applied", matched });
+});
+
 app.post("/api/v1/mailboxes/:mailboxId/folders/:id/read", async (c: AppContext) => {
 	const marked = await (c.var.mailboxStub as any).markFolderRead(c.req.param("id")!);
 	return c.json({ status: "marked_read", marked });
@@ -558,10 +583,11 @@ async function receiveEmail(message: InboundMessage, env: Env, ctx: ExecutionCon
 		fromName?: string;
 		agent?: { autoDraft?: boolean };
 		forwarding?: { enabled?: boolean; email?: string };
+		filters?: MailFilter[];
 	};
-	const stored = await stub.ingestRaw({ key, id, envelopeTo: mailboxId, envelopeFrom: message.from, autoReply: settings.autoReply, fromName: settings.fromName });
+	const stored = await stub.ingestRaw({ key, id, envelopeTo: mailboxId, envelopeFrom: message.from, autoReply: settings.autoReply, fromName: settings.fromName, filters: settings.filters });
 	await forwardCopy(message, mailboxId, settings.forwarding);
-	// A muted conversation's reply is filed quietly: no notification.
+	// Muted, filtered out of the inbox or marked read by a filter: no notification.
 	if (!stored.muted) ctx.waitUntil(notifyNewMail(env, stub, mailboxId, stored));
 
 	// Auto-draft is opt-in: every draft costs Neurons from the 10,000/day free allocation.

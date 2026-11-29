@@ -198,6 +198,7 @@ const api = {
 		post<{ status: string; until: string; moved: number }>(`/api/v1/mailboxes/${mailboxId}/emails/${id}/snooze`, { until: until.toISOString() }),
 	muteEmail: (mailboxId: string, id: string) => post<{ status: string }>(`/api/v1/mailboxes/${mailboxId}/emails/${id}/mute`),
 	unmuteEmail: (mailboxId: string, id: string) => post<{ status: string }>(`/api/v1/mailboxes/${mailboxId}/emails/${id}/unmute`),
+	applyFilter: (mailboxId: string, filter: unknown) => post<{ status: string; matched: number }>(`/api/v1/mailboxes/${mailboxId}/filters/apply`, filter),
 	markFolderRead: (mailboxId: string, folderId: string) =>
 		post<{ status: string; marked: number }>(`/api/v1/mailboxes/${mailboxId}/folders/${folderId}/read`),
 	unsnoozeEmail: (mailboxId: string, id: string) =>

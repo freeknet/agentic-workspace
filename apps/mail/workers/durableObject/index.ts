@@ -8,6 +8,7 @@ import { eq, and, or, asc, desc, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import * as schema from "../db/schema";
 import { Folders } from "../../shared/folders";
+import { applyFilters, type MailFilter, matchesFilter } from "../../shared/filters";
 import type { Env } from "../types";
 import { applyMigrations, mailboxMigrations } from "./migrations";
 import { Outbox, type OutboxPayload, type WebhookEvent } from "./outbox";
@@ -609,6 +610,43 @@ export class MailboxDO extends DurableObject<Env> {
 		return true;
 	}
 
+	#folderExists(id: string): boolean {
+		return !!this.db.select({ id: schema.folders.id }).from(schema.folders).where(eq(schema.folders.id, id)).get();
+	}
+
+	/**
+	 * Run one filter over mail already in the inbox (newest 2,000), as Gmail's
+	 * "Also apply filter to matching conversations". Returns how many matched.
+	 */
+	async applyFilterToInbox(filter: MailFilter): Promise<number> {
+		const rows = [
+			...this.ctx.storage.sql.exec(
+				`SELECT e.id, e.sender, e.recipient, e.cc, e.subject, COALESCE(e.body_text, '') AS text,
+					EXISTS (SELECT 1 FROM attachments a WHERE a.email_id = e.id AND COALESCE(a.disposition, '') != 'inline') AS has_att
+				 FROM emails e WHERE e.folder_id = ?1 ORDER BY e.date DESC LIMIT 2000`,
+				Folders.INBOX,
+			),
+		] as Array<{ id: string; sender: string; recipient: string; cc: string | null; subject: string; text: string; has_att: number }>;
+		const target = filter.actions.trash
+			? Folders.TRASH
+			: filter.actions.moveTo && this.#folderExists(filter.actions.moveTo)
+				? filter.actions.moveTo
+				: filter.actions.archive
+					? Folders.ARCHIVE
+					: null;
+		let n = 0;
+		for (const r of rows) {
+			if (!matchesFilter(filter, { sender: r.sender ?? "", recipient: r.recipient ?? "", cc: r.cc, subject: r.subject ?? "", text: r.text, hasAttachment: !!r.has_att })) continue;
+			n++;
+			const set: Record<string, unknown> = {};
+			if (target) set.folder_id = target;
+			if (filter.actions.markRead) set.read = 1;
+			if (filter.actions.star) set.starred = 1;
+			if (Object.keys(set).length) this.db.update(schema.emails).set(set).where(eq(schema.emails.id, r.id)).run();
+		}
+		return n;
+	}
+
 	/** Mark everything in a folder read (the folder header's "Mark all as read"). */
 	async markFolderRead(folderId: string): Promise<number> {
 		const cur = this.ctx.storage.sql.exec(`UPDATE emails SET read = 1 WHERE folder_id = ?1 AND read = 0`, folderId);
@@ -986,7 +1024,7 @@ export class MailboxDO extends DurableObject<Env> {
 	 * Parse a raw message the Worker stored in R2 and file it in the Inbox.
 	 * Runs in the DO because parsing large mail exceeds a plain Worker's CPU on Free.
 	 */
-	async ingestRaw(input: { key: string; id: string; envelopeTo: string; envelopeFrom?: string; autoReply?: AutoReplySettings; fromName?: string }) {
+	async ingestRaw(input: { key: string; id: string; envelopeTo: string; envelopeFrom?: string; autoReply?: AutoReplySettings; fromName?: string; filters?: MailFilter[] }) {
 		const obj = await this.env.BUCKET.get(input.key);
 		if (!obj) throw new Error(`ingestRaw: raw message not found at ${input.key}`);
 		const p = await parseInbound(await obj.arrayBuffer(), input.id, input.envelopeTo, this.env.BUCKET);
@@ -997,8 +1035,16 @@ export class MailboxDO extends DurableObject<Env> {
 		}
 
 		const muted = this.#isMuted(threadId);
-		this.insertEmail(muted ? Folders.ARCHIVE : Folders.INBOX, {
-			read: muted,
+		// Filters (Settings) decide the folder, read and star; a muted conversation still goes to Archive, read.
+		const filtered = applyFilters(
+			input.filters,
+			{ sender: p.sender, recipient: p.recipient, cc: p.cc, subject: p.subject, text: p.bodyText, hasAttachment: p.attachments.some((a) => a.disposition !== "inline") },
+			(id) => this.#folderExists(id),
+		);
+		const folder = muted ? Folders.ARCHIVE : filtered.folder;
+		this.insertEmail(folder, {
+			read: muted || filtered.read,
+			starred: filtered.starred,
 			id: input.id,
 			subject: p.subject,
 			sender: p.sender,
@@ -1018,12 +1064,14 @@ export class MailboxDO extends DurableObject<Env> {
 
 		let autoReplied = false;
 		try {
-			if (!muted) autoReplied = await this.maybeAutoReply(input, p, threadId);
+			if (!muted && folder !== Folders.TRASH) autoReplied = await this.maybeAutoReply(input, p, threadId);
 		} catch (e) {
 			console.error("Auto-reply failed:", (e as Error).message);
 		}
 
-		return { emailId: input.id, threadId, sender: p.sender, subject: p.subject, autoReplied, muted };
+		// Only mail that lands in the inbox, unread, notifies.
+		const quiet = muted || folder !== Folders.INBOX || filtered.read;
+		return { emailId: input.id, threadId, sender: p.sender, subject: p.subject, autoReplied, muted: quiet, folder };
 	}
 
 	/** Queue the vacation reply for an inbound message if the rules allow it. */

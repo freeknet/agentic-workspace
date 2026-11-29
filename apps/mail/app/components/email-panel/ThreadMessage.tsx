@@ -36,6 +36,8 @@ import type { Email } from "~/types";
 import { avatarColor, messageDate, relativeTime, senderName, shortAddress } from "./people";
 import { SenderCard } from "./SenderCard";
 import { UnsubscribeLink } from "./UnsubscribeLink";
+import FilterAltOutlinedIcon from "@mui/icons-material/FilterAltOutlined";
+import { FilterDialog } from "~/components/Filters";
 
 interface ThreadMessageProps {
 	email: Email;
@@ -165,6 +167,7 @@ export default function ThreadMessage({
 	// Called before the collapsed early return so hook order stays stable.
 	const inlineBody = useInlineImages(isExpanded ? email.body || "" : "", mailboxId, email.id, email.attachments);
 	const [menu, setMenu] = useState<HTMLElement | null>(null);
+	const [filterOpen, setFilterOpen] = useState(false);
 	const isSelf = !!mailboxEmail && email.sender.toLowerCase() === mailboxEmail.toLowerCase();
 	const name = isDraft ? "Draft" : (senderName(email) ?? (isSelf ? "me" : email.sender));
 	const unread = !email.read && !isSelf;
@@ -269,6 +272,7 @@ export default function ThreadMessage({
 							!isDraft && onReply && { key: "reply", icon: <ReplyOutlinedIcon fontSize="small" />, label: "Reply", run: onReply },
 							!isDraft && onReplyAll && { key: "replyall", icon: <ReplyAllOutlinedIcon fontSize="small" />, label: "Reply all", run: onReplyAll },
 							!isDraft && onForward && { key: "forward", icon: <ForwardOutlinedIcon fontSize="small" />, label: "Forward", run: onForward },
+							!isDraft && !isSelf && { key: "filter", icon: <FilterAltOutlinedIcon fontSize="small" />, label: "Filter messages like this", run: () => setFilterOpen(true) },
 							onViewSource && { key: "source", icon: <CodeIcon fontSize="small" />, label: "Show original", run: onViewSource },
 						]
 							.filter((x): x is { key: string; icon: React.ReactElement; label: string; run: () => void } => !!x)
@@ -285,6 +289,7 @@ export default function ThreadMessage({
 								</MenuItem>
 							))}
 					</Menu>
+					<FilterDialog mailboxId={mailboxId} open={filterOpen} initial={filterOpen ? { from: senderAddress(email.sender), actions: {} } : null} onClose={() => setFilterOpen(false)} />
 				</Box>
 			</Box>
 
@@ -327,4 +332,9 @@ export default function ThreadMessage({
 			/>
 		</Box>
 	);
+}
+
+/** The bare address from "Name <a@b>". */
+function senderAddress(sender: string): string {
+	return sender.match(/<([^>]+)>/)?.[1] ?? sender.trim();
 }

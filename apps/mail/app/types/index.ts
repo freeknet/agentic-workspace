@@ -2,6 +2,8 @@
 // Licensed under the Apache 2.0 license found in the LICENSE file or at:
 //     https://opensource.org/licenses/Apache-2.0
 
+import type { MailFilter } from "shared/filters";
+
 export interface SignatureSettings {
 	enabled: boolean;
 	text: string;
@@ -17,6 +19,8 @@ export interface MailboxSettings {
 	agent?: { autoDraft: boolean; model: string };
 	/** Canned replies for compose (plain text). */
 	templates?: MailTemplate[];
+	/** Rules for arriving mail (shared/filters.ts). */
+	filters?: MailFilter[];
 }
 
 export interface MailTemplate {
