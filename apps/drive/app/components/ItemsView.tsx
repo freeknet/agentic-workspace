@@ -24,6 +24,7 @@ import { useDrive } from "./DriveProvider";
 import { Thumbnail } from "~/components/Thumbnail";
 import { rainbowFor } from "~/theme";
 import { overlayOpen } from "~/shell/Shortcuts";
+import { haptic, lastPointerType } from "~/shell/device";
 
 export type Mode = "browse" | "recent" | "starred" | "search" | "trash";
 type SortKey = "name" | "updated" | "size";
@@ -95,14 +96,23 @@ export function ItemsView({ items, mode, parentId, empty }: { items: Item[]; mod
 
 	const onItemClick = (item: Item, e: MouseEvent) => {
 		e.stopPropagation();
-		// On touch screens one tap opens, like the Drive app.
-		if ((e.nativeEvent as PointerEvent).pointerType === "touch" && !d.selected.size) return d.open(item, sorted);
+		// On touch screens one tap opens, like the Drive app; once something is
+		// selected (long-press), taps add to or take from the selection.
+		if ((e.nativeEvent as PointerEvent).pointerType === "touch" || lastPointerType() === "touch") {
+			if (!d.selected.size) return d.open(item, sorted);
+			return select(item, { ctrlKey: true, metaKey: false, shiftKey: false });
+		}
 		select(item, e);
 	};
 
 	const onItemContextMenu = (item: Item, e: MouseEvent) => {
 		e.preventDefault();
 		e.stopPropagation();
+		// Touch long-press selects, as in the Drive app; the ⋮ button has the menu.
+		if (lastPointerType() === "touch") {
+			haptic("select");
+			return select(item, { ctrlKey: true, metaKey: false, shiftKey: false });
+		}
 		const targets = d.selected.has(item.id) ? selectedItems : [item];
 		if (!d.selected.has(item.id)) {
 			d.setSelected(new Set([item.id]));

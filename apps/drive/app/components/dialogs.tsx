@@ -36,6 +36,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, contentUrl, type Item } from "~/lib/api";
 import { fileKind, formatBytes, formatDate, KIND_STYLE, previewKind } from "~/lib/format";
+import { useSwipeNav } from "~/shell/device";
 
 const message = (e: unknown) => (e instanceof ApiError ? e.message : "Something went wrong");
 
@@ -345,6 +346,9 @@ export function PreviewDialog(props: { item: Item; siblings: Item[]; onNavigate:
 		return () => window.removeEventListener("keydown", onKey);
 	}, [prev, next, props]);
 
+	// Phones: swipe left for the next file, right for the previous one.
+	const { dx: swipeDx, ref: stage } = useSwipeNav({ onLeft: next ? () => props.onNavigate(next) : null, onRight: prev ? () => props.onNavigate(prev) : null });
+
 	const light = { color: "#fff" };
 	return (
 		<Dialog open fullScreen onClose={props.onClose} slotProps={{ paper: { sx: { bgcolor: "rgba(10,10,10,0.94)", backdropFilter: "blur(6px)", borderRadius: 0 } } }}>
@@ -373,7 +377,20 @@ export function PreviewDialog(props: { item: Item; siblings: Item[]; onNavigate:
 					<CloseIcon />
 				</IconButton>
 			</Stack>
-			<Box sx={{ position: "relative", flex: 1, minHeight: 0, display: "flex", alignItems: "center", justifyContent: "center", p: { xs: 1, sm: 4 } }}>
+			<Box
+				ref={stage}
+				sx={{
+					position: "relative",
+					flex: 1,
+					minHeight: 0,
+					display: "flex",
+					alignItems: "center",
+					justifyContent: "center",
+					p: { xs: 1, sm: 4 },
+					overflow: "hidden",
+					"& > img, & > video": { transform: swipeDx ? `translateX(${swipeDx}px)` : "none", transition: swipeDx ? "none" : "transform .2s ease" },
+				}}
+			>
 				{kind === "image" && <Box component="img" src={src} alt={item.name} sx={{ maxWidth: 1, maxHeight: 1, objectFit: "contain" }} />}
 				{kind === "video" && <Box component="video" key={item.id} src={src} controls autoPlay sx={{ maxWidth: 1, maxHeight: 1 }} />}
 				{kind === "audio" && <audio key={item.id} src={src} controls autoPlay />}
