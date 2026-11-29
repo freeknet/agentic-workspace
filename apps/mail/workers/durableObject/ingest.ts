@@ -80,7 +80,9 @@ export async function parseInbound(
 	const uploads: Array<{ key: string; content: ArrayBuffer | Uint8Array | string }> = [];
 	for (const att of parsed.attachments ?? []) {
 		const id = crypto.randomUUID();
-		const filename = (att.filename || "untitled").replace(/[\/\\:*?"<>|\x00-\x1f]/g, "_");
+		// Calendar invites come as an unnamed text/calendar part.
+		const fallback = /^(text\/calendar|application\/ics)/i.test(att.mimeType || "") ? "invite.ics" : "untitled";
+		const filename = (att.filename || fallback).replace(/[\/\\:*?"<>|\x00-\x1f]/g, "_");
 		const content = att.content as ArrayBuffer | Uint8Array | string;
 		uploads.push({ key: `attachments/${emailId}/${id}/${filename}`, content });
 		attachments.push({

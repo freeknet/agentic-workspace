@@ -38,6 +38,7 @@ import { SenderCard } from "./SenderCard";
 import { UnsubscribeLink } from "./UnsubscribeLink";
 import FilterAltOutlinedIcon from "@mui/icons-material/FilterAltOutlined";
 import { FilterDialog } from "~/components/Filters";
+import InviteCard, { calendarAttachment } from "~/components/email-panel/InviteCard";
 
 interface ThreadMessageProps {
 	email: Email;
@@ -294,6 +295,7 @@ export default function ThreadMessage({
 			</Box>
 
 			<Box sx={{ ...INDENT, mt: 2 }}>
+				{mailboxId && calendarAttachment(email) && <InviteCard mailboxId={mailboxId} email={email} mailboxEmail={mailboxEmail} />}
 				<EmailIframe body={inlineBody} autoSize trimQuotes flush />
 			</Box>
 
