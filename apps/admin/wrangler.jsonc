@@ -1,0 +1,28 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "agentic-admin",
+	"compatibility_date": "2026-11-01",
+	"main": "./workers/app.ts",
+	"observability": {
+		"enabled": true
+	},
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
+	"vars": {
+		// Cloudflare Access: the team domain and the audience tag of the "agentic-admin"
+		// Access app (not secrets). Until POLICY_AUD is set the console refuses every request.
+		"TEAM_DOMAIN": "https://your-team.cloudflareaccess.com",
+		"POLICY_AUD": "",
+		"MAIL_URL": "https://mail.example.com",
+		"DRIVE_URL": "https://drive.example.com"
+	},
+	"routes": [
+		{ "pattern": "admin.example.com", "custom_domain": true }
+	],
+	// Mail and Drive expose admin-only RPC entrypoints; service bindings never leave Cloudflare.
+	"services": [
+		{ "binding": "MAIL", "service": "agentic-inbox", "entrypoint": "MailAdmin" },
+		{ "binding": "DRIVE", "service": "agentic-drive", "entrypoint": "DriveAdmin" }
+	]
+}
