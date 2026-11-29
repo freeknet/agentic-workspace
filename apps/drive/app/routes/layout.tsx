@@ -41,6 +41,8 @@ import { RAINBOW_GRADIENT } from "~/theme";
 import { useRecentSearches } from "~/shell/SearchSuggestions";
 import ButtonBase from "@mui/material/ButtonBase";
 import { StorageDialog } from "~/components/StorageDialog";
+import { entriesFromDrop, readEntries, uploadTree } from "~/lib/folderUpload";
+import DriveFolderUploadOutlinedIcon from "@mui/icons-material/DriveFolderUploadOutlined";
 
 
 /** The folder new items go into, or undefined where nothing can be created (Recent, Trash…). */
@@ -118,6 +120,20 @@ function NewMenu({ anchor, onClose, parentId }: { anchor: HTMLElement | null; on
 					Alt+U
 				</Typography>
 			</MenuItem>
+			<MenuItem
+				onClick={() => {
+					onClose();
+					d.uploadFolder(parentId);
+				}}
+			>
+				<ListItemIcon>
+					<DriveFolderUploadOutlinedIcon fontSize="small" />
+				</ListItemIcon>
+				<ListItemText>Folder upload</ListItemText>
+				<Typography variant="body2" sx={{ color: "text.secondary" }}>
+					Alt+I
+				</Typography>
+			</MenuItem>
 		</Menu>
 	);
 }
@@ -163,6 +179,14 @@ function NewSpeedDial({ parentId }: { parentId: string | null }) {
 				onClick={() => {
 					setOpen(false);
 					d.uploadFiles(parentId);
+				}}
+			/>
+			<SpeedDialAction
+				icon={<DriveFolderUploadOutlinedIcon sx={{ color: "#fa7b17" }} />}
+				slotProps={{ tooltip: { open: true, title: "Upload folder" } }}
+				onClick={() => {
+					setOpen(false);
+					d.uploadFolder(parentId);
 				}}
 			/>
 		</SpeedDial>
@@ -245,6 +269,15 @@ function Shell() {
 			e.preventDefault();
 			depth = 0;
 			setDragging(false);
+			// A dropped folder keeps its subfolders; plain files go straight to the queue.
+			const entries = e.dataTransfer ? entriesFromDrop(e.dataTransfer) : null;
+			if (entries) {
+				void readEntries(entries)
+					.then(({ files, dirs }) => uploadTree(files, createTarget, dirs))
+					.then(() => qc.invalidateQueries())
+					.catch((err) => console.error("Folder upload failed:", err));
+				return;
+			}
 			const files = [...(e.dataTransfer?.files ?? [])];
 			if (files.length) enqueue(files, createTarget);
 		};
@@ -258,7 +291,7 @@ function Shell() {
 			window.removeEventListener("dragover", over);
 			window.removeEventListener("drop", drop);
 		};
-	}, [createTarget]);
+	}, [createTarget, qc]);
 
 	return (
 		<Box sx={{ display: "flex", flexDirection: "column", height: "100dvh", bgcolor: "background.default" }}>

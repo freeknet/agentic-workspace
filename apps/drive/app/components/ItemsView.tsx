@@ -185,6 +185,9 @@ export function ItemsView({ items, mode, parentId, empty }: { items: Item[]; mod
 			} else if (e.altKey && e.key.toLowerCase() === "u" && canCreate) {
 				e.preventDefault();
 				d.uploadFiles(parentId ?? null);
+			} else if (e.altKey && e.key.toLowerCase() === "i" && canCreate) {
+				e.preventDefault();
+				d.uploadFolder(parentId ?? null);
 			}
 		};
 		window.addEventListener("keydown", onKey);

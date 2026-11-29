@@ -21,6 +21,7 @@ import { useNavigate } from "react-router";
 import { useDrive } from "~/components/DriveProvider";
 import { useShellLayout } from "~/shell/layout";
 import { type Command, CommandPalette, type ShortcutGroup, ShortcutsDialog, useShortcuts } from "~/shell/Shortcuts";
+import DriveFolderUploadOutlinedIcon from "@mui/icons-material/DriveFolderUploadOutlined";
 
 const GROUPS: ShortcutGroup[] = [
 	{
@@ -49,6 +50,7 @@ const GROUPS: ShortcutGroup[] = [
 		items: [
 			["alt+c", "New folder"],
 			["alt+u", "Upload files"],
+			["alt+i", "Upload a folder"],
 		],
 	},
 	{
@@ -101,6 +103,7 @@ export function DriveShortcuts({ createTarget, mailUrl, onSettings }: { createTa
 			? [
 					{ id: "folder", group: "Create", label: "New folder", icon: <CreateNewFolderOutlinedIcon fontSize="small" />, keys: "alt+c", run: () => d.newFolder(createTarget) },
 					{ id: "upload", group: "Create", label: "Upload files", icon: <UploadFileOutlinedIcon fontSize="small" />, keys: "alt+u", run: () => d.uploadFiles(createTarget) },
+					{ id: "upload-folder", group: "Create", label: "Upload a folder", icon: <DriveFolderUploadOutlinedIcon fontSize="small" />, keys: "alt+i", run: () => d.uploadFolder(createTarget) },
 				]
 			: []),
 		{ id: "search", group: "Actions", label: "Search in Drive", icon: <SearchIcon fontSize="small" />, keys: "/", run: focusSearch },

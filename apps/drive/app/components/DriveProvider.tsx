@@ -41,6 +41,10 @@ export interface Drive {
 	refresh: () => void;
 	newFolder: (parentId: string | null) => void;
 	uploadFiles: (parentId: string | null) => void;
+	/** Pick a folder on the computer and upload it with its subfolders. */
+	uploadFolder: (parentId: string | null) => void;
+	/** Upload a folder tree (from the picker or a drop). */
+	uploadTree: (files: PathFile[], parentId: string | null, dirs?: string[]) => Promise<void>;
 	rename: (item: Item) => void;
 	move: (items: Item[]) => void;
 	moveTo: (items: Item[], parentId: string | null) => Promise<void>;
@@ -70,6 +74,7 @@ export function useDrive(): Drive {
 import { usePrefs } from "~/lib/prefs";
 import { confirmDialog } from "~/lib/confirm";
 import { downloadFolderZip } from "~/lib/folderZip";
+import { fromFolderInput, type PathFile, uploadTree } from "~/lib/folderUpload";
 
 const VIEW_KEY = "drive-view";
 const DETAILS_KEY = "drive-details-open";
@@ -119,6 +124,7 @@ export function DriveProvider({ children, navigateTo }: { children: ReactNode; n
 	const [toast, setToast] = useState<Toast | null>(null);
 	const fileInput = useRef<HTMLInputElement>(null);
 	const uploadParent = useRef<string | null>(null);
+	const folderInput = useRef<HTMLInputElement>(null);
 
 	const refresh = useCallback(() => void qc.invalidateQueries(), [qc]);
 	const notify = useCallback((message: string, opts: Omit<Toast, "key" | "message"> = {}) => setToast({ key: Date.now(), message, ...opts }), []);
@@ -168,6 +174,26 @@ export function DriveProvider({ children, navigateTo }: { children: ReactNode; n
 			uploadFiles: (parentId) => {
 				uploadParent.current = parentId;
 				fileInput.current?.click();
+			},
+			uploadFolder: (parentId) => {
+				uploadParent.current = parentId;
+				folderInput.current?.click();
+			},
+			uploadTree: async (files, parentId, dirs = []) => {
+				if (!files.length && !dirs.length) return;
+				try {
+					const top = new Set([...files.map((f) => f.path.split("/")[0]), ...dirs.map((d) => d.split("/")[0])]);
+					const n = await uploadTree(files, parentId, dirs);
+					refresh();
+					notify(
+						top.size === 1
+							? `Uploading "${[...top][0]}": ${plural(n.files, "file")} in ${plural(n.folders, "folder")}`
+							: `Uploading ${plural(n.files, "file")} in ${plural(n.folders, "folder")}`,
+						{ severity: "info" },
+					);
+				} catch (e) {
+					notify(errorText(e), { severity: "error" });
+				}
 			},
 			rename: (item) => setDialog({ kind: "rename", item }),
 			move: (items) => setDialog({ kind: "move", items }),
@@ -260,6 +286,17 @@ export function DriveProvider({ children, navigateTo }: { children: ReactNode; n
 				hidden
 				onChange={(e) => {
 					if (e.target.files?.length) enqueue(e.target.files, uploadParent.current);
+					e.target.value = "";
+				}}
+			/>
+			<input
+				ref={folderInput}
+				type="file"
+				hidden
+				// Folder picker: every file comes with its path inside the folder.
+				{...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
+				onChange={(e) => {
+					if (e.target.files?.length) void drive.uploadTree(fromFolderInput(e.target.files), uploadParent.current);
 					e.target.value = "";
 				}}
 			/>

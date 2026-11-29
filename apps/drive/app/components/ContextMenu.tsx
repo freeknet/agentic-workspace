@@ -24,6 +24,7 @@ import Box from "@mui/material/Box";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { FOLDER_COLORS } from "~/lib/format";
+import DriveFolderUploadOutlinedIcon from "@mui/icons-material/DriveFolderUploadOutlined";
 
 export type MenuTarget =
 	| { kind: "items"; items: Item[]; siblings: Item[]; trash?: boolean }
@@ -42,6 +43,7 @@ export function ContextMenu({ x, y, target, onClose }: { x: number; y: number; t
 		entries = [
 			<MenuEntry key="folder" icon={<CreateNewFolderOutlinedIcon fontSize="small" />} label="New folder" hint="Alt+C" onClick={run(() => d.newFolder(target.parentId))} />,
 			<MenuEntry key="upload" icon={<UploadFileOutlinedIcon fontSize="small" />} label="File upload" hint="Alt+U" onClick={run(() => d.uploadFiles(target.parentId))} />,
+			<MenuEntry key="upload-folder" icon={<DriveFolderUploadOutlinedIcon fontSize="small" />} label="Folder upload" hint="Alt+I" onClick={run(() => d.uploadFolder(target.parentId))} />,
 		];
 	} else if (target.trash) {
 		const { items } = target;
