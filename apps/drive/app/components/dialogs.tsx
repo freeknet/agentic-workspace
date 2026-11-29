@@ -339,14 +339,15 @@ export function PreviewDialog(props: { item: Item; siblings: Item[]; onNavigate:
 	const src = contentUrl(item.id);
 	const { icon: Icon, color } = KIND_STYLE[fileKind(item)];
 
+	const onNavigate = props.onNavigate;
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
-			if (e.key === "ArrowLeft" && prev) props.onNavigate(prev);
-			if (e.key === "ArrowRight" && next) props.onNavigate(next);
+			if (e.key === "ArrowLeft" && prev) onNavigate(prev);
+			if (e.key === "ArrowRight" && next) onNavigate(next);
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [prev, next, props]);
+	}, [prev, next, onNavigate]);
 
 	// Phones: swipe left for the next file, right for the previous one.
 	const { dx: swipeDx, ref: stage } = useSwipeNav({ onLeft: next ? () => props.onNavigate(next) : null, onRight: prev ? () => props.onNavigate(prev) : null });

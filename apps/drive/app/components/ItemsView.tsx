@@ -17,7 +17,7 @@ import PersonAddAltOutlinedIcon from "@mui/icons-material/PersonAddAltOutlined";
 import StarIcon from "@mui/icons-material/Star";
 import StarBorderIcon from "@mui/icons-material/StarBorder";
 import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
-import { contentUrl, type Item } from "~/lib/api";
+import { type Item } from "~/lib/api";
 import { usePrefs } from "~/lib/prefs";
 import { fileKind, formatBytes, formatDate, KIND_STYLE } from "~/lib/format";
 import { useDrive } from "./DriveProvider";

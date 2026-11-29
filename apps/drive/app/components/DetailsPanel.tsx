@@ -8,7 +8,7 @@ import CloseIcon from "@mui/icons-material/Close";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import LinkIcon from "@mui/icons-material/Link";
 import { useQuery } from "@tanstack/react-query";
-import { api, contentUrl, type Item } from "~/lib/api";
+import { api, type Item } from "~/lib/api";
 import { fileKind, formatBytes, formatDate, formatDateTime, KIND_STYLE } from "~/lib/format";
 import { useDrive } from "./DriveProvider";
 import { Thumbnail } from "~/components/Thumbnail";
