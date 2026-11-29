@@ -593,10 +593,10 @@ export class DriveDO extends DurableObject<Env> {
 		] as unknown as Array<Share & { name: string; size: number; mime: string | null }>;
 	}
 
-	/** How much of the drive the search index covers. */
+	/** How much of the drive the search index covers (files over 2 MB are never indexed, so they don't count). */
 	indexStatus(): { files: number; indexed: number } {
-		const files = [...this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM items WHERE kind = 'file' AND trashed_at IS NULL")][0]?.n ?? 0;
-		const indexed = [...this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM indexed_items x JOIN items i ON i.id = x.item_id WHERE i.trashed_at IS NULL")][0]?.n ?? 0;
+		const files = [...this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM items WHERE kind = 'file' AND trashed_at IS NULL AND size <= ?", 2 * 1024 * 1024)][0]?.n ?? 0;
+		const indexed = [...this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM indexed_items x JOIN items i ON i.id = x.item_id WHERE i.trashed_at IS NULL AND i.size <= ?", 2 * 1024 * 1024)][0]?.n ?? 0;
 		return { files, indexed };
 	}
 
