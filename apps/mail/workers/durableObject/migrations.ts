@@ -300,4 +300,14 @@ export const mailboxMigrations: Migration[] = [
             INSERT OR IGNORE INTO folders (id, name, is_deletable) VALUES ('snoozed', 'Snoozed', 0);
         `),
 	},
+	{
+		// Muted conversations: new replies skip the inbox.
+		name: "16_muted_threads",
+		sql: txn(`
+            CREATE TABLE IF NOT EXISTS muted_threads (
+                thread_id TEXT PRIMARY KEY,
+                created_at INTEGER NOT NULL
+            );
+        `),
+	},
 ];

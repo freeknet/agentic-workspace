@@ -330,6 +330,40 @@ export default function EmailPanel({ emailId }: { emailId: string }) {
 						: (until) => void snooze([email.id], until, closePanel)
 				}
 				onUnsnooze={email.folder_id === Folders.SNOOZED ? () => void unsnooze([email.id]).then(closePanel) : undefined}
+				onToggleMute={
+					isDraftFolder || email.folder_id === Folders.SENT
+						? undefined
+						: async () => {
+								if (!mailboxId) return;
+								try {
+									if (email.muted) {
+										await api.unmuteEmail(mailboxId, email.id);
+										toast.add({ title: "Conversation unmuted", variant: "success" });
+									} else {
+										const from = email.folder_id;
+										await api.muteEmail(mailboxId, email.id);
+										toast.add({
+											title: "Conversation muted",
+											actions: [
+												{
+													children: "Undo",
+													onClick: async () => {
+														await api.unmuteEmail(mailboxId, email.id);
+														if (from && from !== Folders.ARCHIVE) await api.moveEmail(mailboxId, email.id, from);
+														refreshMail();
+													},
+												},
+											],
+										});
+										if (from === Folders.INBOX || from === Folders.SNOOZED) closePanel();
+									}
+								} catch {
+									toast.add({ title: "Could not change mute", variant: "error" });
+								} finally {
+									refreshMail();
+								}
+							}
+				}
 				onPrint={() => printConversation(email.subject, allMessages.filter((m) => m.folder_id !== Folders.DRAFT), mailboxId)}
 			/>
 

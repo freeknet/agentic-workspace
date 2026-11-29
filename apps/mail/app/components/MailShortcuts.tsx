@@ -78,6 +78,8 @@ export const MAIL_SHORTCUT_GROUPS: ShortcutGroup[] = [
 			["e", "Archive"],
 			["#", "Delete (Trash)"],
 			["b", "Snooze"],
+			["m", "Mute"],
+			["!", "Report spam / not spam"],
 			["s", "Star / unstar"],
 			["shift+i", "Mark as read"],
 			["shift+u", "Mark as unread"],

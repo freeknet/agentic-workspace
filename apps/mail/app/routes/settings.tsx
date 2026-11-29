@@ -38,6 +38,8 @@ import { useShellLayout } from "~/shell/layout";
 import { ViewHeader } from "~/shell/View";
 import { usePushNotifications } from "~/lib/push";
 import { useUIStore } from "~/hooks/useUIStore";
+import QuickreplyOutlinedIcon from "@mui/icons-material/QuickreplyOutlined";
+import { TemplatesSettings } from "~/components/Templates";
 
 // Placeholder shown in the textarea when no custom prompt is set.
 // The authoritative default prompt lives in workers/agent/index.ts (DEFAULT_SYSTEM_PROMPT).
@@ -214,6 +216,7 @@ const SETTINGS_SECTIONS: [string, string][] = [
 	["Behaviour", "#4285f4"],
 	["Notifications", "#ea4335"],
 	["Signature", "#fa7b17"],
+	["Templates", "#a142f4"],
 	["Vacation auto-reply", "#fbbc04"],
 	["Forwarding", "#a142f4"],
 	["Usage", "#34a853"],
@@ -275,6 +278,15 @@ export default function SettingsRoute() {
 		setFwdEnabled(!!st?.forwarding?.enabled);
 		setFwdEmail(st?.forwarding?.email || "");
 	}, [mailbox]);
+
+	// A link to one section (#settings-templates) lands on it once the page has drawn.
+	const loaded = !!mailbox;
+	useEffect(() => {
+		const id = window.location.hash.slice(1);
+		if (!loaded || !id) return;
+		const raf = requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: "start" }));
+		return () => cancelAnimationFrame(raf);
+	}, [loaded]);
 
 	const handleSave = async () => {
 		if (!mailbox || !mailboxId) return;
@@ -522,6 +534,10 @@ export default function SettingsRoute() {
 							slotProps={{ htmlInput: { "aria-label": "Signature" } }}
 						/>
 					</Box>
+				</Section>
+
+				<Section icon={<QuickreplyOutlinedIcon fontSize="small" sx={{ color: "#a142f4" }} />} title="Templates">
+					<TemplatesSettings mailboxId={mailboxId} />
 				</Section>
 
 				<Section

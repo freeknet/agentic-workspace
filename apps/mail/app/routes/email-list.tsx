@@ -66,6 +66,9 @@ import TaskAltIcon from "@mui/icons-material/TaskAlt";
 import SnoozeIcon from "@mui/icons-material/SnoozeOutlined";
 import { SnoozeMenu, useSnoozeActions } from "~/components/SnoozeMenu";
 import { formatSnoozeTime } from "~/lib/snooze";
+import NotificationsOffOutlinedIcon from "@mui/icons-material/NotificationsOffOutlined";
+import ReportGmailerrorredOutlinedIcon from "@mui/icons-material/ReportGmailerrorredOutlined";
+import DoneAllIcon from "@mui/icons-material/DoneAll";
 
 const FOLDER_EMPTY_STATES: Record<
 	string,
@@ -445,6 +448,15 @@ export default function EmailListRoute() {
 				const t = keyTargets();
 				if (t.length) void bulkDelete(t.map((r) => r.id));
 			},
+			"!": () => {
+				const t = keyTargets();
+				if (!t.length || folder === Folders.DRAFT || folder === Folders.SENT) return;
+				void bulkMove(folder === Folders.SPAM ? Folders.INBOX : Folders.SPAM, t.map((r) => r.id));
+			},
+			m: () => {
+				const t = keyTargets();
+				if (t.length && folder !== Folders.DRAFT && folder !== Folders.SENT) void muteRows(t.map((r) => r.id));
+			},
 			b: () => {
 				const t = keyTargets();
 				if (!t.length || !canSnooze) return;
@@ -683,6 +695,61 @@ export default function EmailListRoute() {
 		}
 	}
 
+	/** Gmail's Mute: the conversation leaves the inbox and its replies skip it. */
+	async function muteRows(ids: string[]) {
+		if (!mailboxId || !ids.length) return;
+		const backTo = folder && folder !== STARRED_VIEW ? folder : Folders.INBOX;
+		try {
+			const all = await expandRows(ids);
+			await Promise.all(ids.map((id) => api.muteEmail(mailboxId, id)));
+			if (selectedEmailId && ids.includes(selectedEmailId)) closePanel();
+			setSelected(new Set());
+			invalidateMail();
+			toast.add({
+				title: ids.length === 1 ? "Conversation muted" : `Muted ${ids.length} conversations`,
+				actions: [
+					{
+						children: "Undo",
+						onClick: async () => {
+							await Promise.all(ids.map((id) => api.unmuteEmail(mailboxId, id)));
+							await Promise.all(all.map((id) => api.moveEmail(mailboxId, id, backTo)));
+							invalidateMail();
+						},
+					},
+				],
+			});
+		} catch {
+			toast.add({ title: "Could not mute", variant: "error" });
+		}
+	}
+
+	async function markAllRead() {
+		if (!mailboxId || !folder || folder === STARRED_VIEW) return;
+		try {
+			const { marked } = await api.markFolderRead(mailboxId, folder);
+			toast.add({ title: marked ? `Marked ${marked} as read` : "Everything here is already read", variant: "success" });
+		} catch {
+			toast.add({ title: "Could not mark all as read", variant: "error" });
+		} finally {
+			invalidateMail();
+		}
+	}
+
+	// Rows dropped on a sidebar folder (the Sidebar sends this event): move them there, or star them on Starred.
+	const dropRef = useRef<(e: Event) => void>(() => {});
+	dropRef.current = (e: Event) => {
+		const { ids, folderId } = (e as CustomEvent<{ ids: string[]; folderId: string }>).detail;
+		const known = ids.filter((id) => emails.some((m) => m.id === id));
+		if (!known.length || folderId === folder) return;
+		if (folderId === STARRED_VIEW) void bulkUpdate({ starred: true }, known);
+		else void bulkMove(folderId, known);
+	};
+	useEffect(() => {
+		const on = (e: Event) => dropRef.current(e);
+		window.addEventListener("mail:drop", on);
+		return () => window.removeEventListener("mail:drop", on);
+	}, []);
+
 	// Thread-aware helpers
 	const hasUnread = (email: Email): boolean => {
 		if (email.thread_unread_count !== undefined) {
@@ -805,6 +872,18 @@ export default function EmailListRoute() {
 					}}
 				/>
 			),
+			folder !== Folders.DRAFT && folder !== Folders.SENT && (
+				<MenuEntry key="mute" icon={<NotificationsOffOutlinedIcon fontSize="small" />} label="Mute" hint="M" onClick={run(() => muteRows(ids))} />
+			),
+			folder !== Folders.DRAFT && folder !== Folders.SENT && folder !== Folders.TRASH && (
+				<MenuEntry
+					key="spam"
+					icon={folder === Folders.SPAM ? <MoveToInboxOutlinedIcon fontSize="small" /> : <ReportGmailerrorredOutlinedIcon fontSize="small" />}
+					label={folder === Folders.SPAM ? "Not spam" : "Report spam"}
+					hint="!"
+					onClick={run(() => bulkMove(folder === Folders.SPAM ? Folders.INBOX : Folders.SPAM, ids))}
+				/>
+			),
 			inSnoozed && (
 				<MenuEntry key="unsnooze" icon={<MoveToInboxOutlinedIcon fontSize="small" />} label="Unsnooze" onClick={run(() => unsnooze(ids))} />
 			),
@@ -914,6 +993,13 @@ export default function EmailListRoute() {
 					</Box>
 				}
 			>
+				{folderUnread > 0 && selectedCount === 0 && folder !== STARRED_VIEW && (
+					<Tooltip title="Mark all as read">
+						<IconButton size="small" aria-label="Mark all as read" onClick={() => void markAllRead()} sx={{ mr: 0.5 }}>
+							<DoneAllIcon fontSize="small" />
+						</IconButton>
+					</Tooltip>
+				)}
 				{totalCount > 0 && selectedCount === 0 && (
 					<Typography variant="body2" color="text.secondary" sx={{ mr: 1, display: { xs: "none", sm: "block" }, whiteSpace: "nowrap" }}>
 						{totalCount} conversation{totalCount !== 1 ? "s" : ""}
@@ -968,6 +1054,19 @@ export default function EmailListRoute() {
 									className="mail-row"
 									role="button"
 									tabIndex={0}
+									draggable={folder !== Folders.DRAFT}
+									onDragStart={(e) => {
+										const ids = selected.has(email.id) ? [...selected] : [email.id];
+										e.dataTransfer.setData("application/x-mail-ids", JSON.stringify(ids));
+										e.dataTransfer.effectAllowed = "move";
+										// A small label instead of a ghost of the whole row.
+										const tag = document.createElement("div");
+										tag.textContent = ids.length === 1 ? email.subject || "1 conversation" : `${ids.length} conversations`;
+										tag.style.cssText = "position:fixed;top:-100px;padding:6px 12px;border-radius:8px;background:#0b57d0;color:#fff;font:500 13px 'Google Sans',sans-serif;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
+										document.body.appendChild(tag);
+										e.dataTransfer.setDragImage(tag, 12, 12);
+										setTimeout(() => tag.remove(), 0);
+									}}
 									data-row={index}
 									onClick={() => {
 										setCursor(index);

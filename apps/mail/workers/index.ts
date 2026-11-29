@@ -42,6 +42,13 @@ const MailboxSettingsSchema = z.object({
 		endsAt: z.union([z.iso.datetime({ offset: true }), z.literal("")]).optional(),
 	}).optional(),
 	agentSystemPrompt: z.string().max(20_000).optional(),
+	/** Canned replies for compose: plain text, like the signature. */
+	templates: z.array(z.object({
+		id: z.string().min(1).max(64),
+		name: z.string().min(1).max(100),
+		subject: z.string().max(500),
+		text: z.string().max(20_000),
+	})).max(50).optional(),
 	agent: z.object({
 		/** Draft a reply to every inbound email (costs Neurons). Off by default (plan §E3). */
 		autoDraft: z.boolean(),
@@ -346,6 +353,23 @@ app.post("/api/v1/mailboxes/:mailboxId/emails/:id/unsnooze", async (c: AppContex
 	return c.json({ status: "unsnoozed", moved });
 });
 
+// -- Mute, and mark a whole folder read ------------------------------
+
+app.post("/api/v1/mailboxes/:mailboxId/emails/:id/mute", async (c: AppContext) => {
+	const ok = await (c.var.mailboxStub as any).mute(c.req.param("id")!);
+	return ok ? c.json({ status: "muted" }) : c.json({ error: "Email not found" }, 404);
+});
+
+app.post("/api/v1/mailboxes/:mailboxId/emails/:id/unmute", async (c: AppContext) => {
+	const ok = await (c.var.mailboxStub as any).unmute(c.req.param("id")!);
+	return ok ? c.json({ status: "unmuted" }) : c.json({ error: "Email not found" }, 404);
+});
+
+app.post("/api/v1/mailboxes/:mailboxId/folders/:id/read", async (c: AppContext) => {
+	const marked = await (c.var.mailboxStub as any).markFolderRead(c.req.param("id")!);
+	return c.json({ status: "marked_read", marked });
+});
+
 // -- Threads --------------------------------------------------------
 
 app.get("/api/v1/mailboxes/:mailboxId/threads/:threadId", async (c: AppContext) => {
@@ -537,7 +561,8 @@ async function receiveEmail(message: InboundMessage, env: Env, ctx: ExecutionCon
 	};
 	const stored = await stub.ingestRaw({ key, id, envelopeTo: mailboxId, envelopeFrom: message.from, autoReply: settings.autoReply, fromName: settings.fromName });
 	await forwardCopy(message, mailboxId, settings.forwarding);
-	ctx.waitUntil(notifyNewMail(env, stub, mailboxId, stored));
+	// A muted conversation's reply is filed quietly: no notification.
+	if (!stored.muted) ctx.waitUntil(notifyNewMail(env, stub, mailboxId, stored));
 
 	// Auto-draft is opt-in: every draft costs Neurons from the 10,000/day free allocation.
 	if (!settings.agent?.autoDraft) return;

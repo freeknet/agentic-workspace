@@ -121,8 +121,37 @@ export default function Sidebar() {
 		pathname === `/mailbox/${mailboxId}/emails/${folderId}`;
 
 	// Each folder has its own rainbow colour: system folders fixed, yours by id.
+	// Conversations dragged from the list drop on a folder (or on Starred to star them).
+	const [dropOn, setDropOn] = useState<string | null>(null);
+	const MAIL_DRAG = "application/x-mail-ids";
+	const droppable = (id: string) => id !== Folders.DRAFT && id !== Folders.SENT && id !== Folders.SNOOZED;
+	const dropProps = (folderId: string) =>
+		droppable(folderId)
+			? {
+					dropActive: dropOn === folderId,
+					onDragOver: (e: React.DragEvent) => {
+						if (!e.dataTransfer.types.includes(MAIL_DRAG)) return;
+						e.preventDefault();
+						e.dataTransfer.dropEffect = "move";
+						if (dropOn !== folderId) setDropOn(folderId);
+					},
+					onDragLeave: () => setDropOn((cur) => (cur === folderId ? null : cur)),
+					onDrop: (e: React.DragEvent) => {
+						setDropOn(null);
+						const raw = e.dataTransfer.getData(MAIL_DRAG);
+						if (!raw) return;
+						e.preventDefault();
+						try {
+							const ids = JSON.parse(raw) as string[];
+							if (Array.isArray(ids) && ids.length) window.dispatchEvent(new CustomEvent("mail:drop", { detail: { ids, folderId } }));
+						} catch {
+							// not ours
+						}
+					},
+				}
+			: {};
 	const folderRow = (folderId: string, label: string, icon: React.ReactNode, unread?: number) => (
-		<SidebarItem key={folderId} icon={icon} label={label} color={folderColor(folderId)} selected={isActive(folderId)} onClick={() => go(folderId)} count={unread} />
+		<SidebarItem key={folderId} icon={icon} label={label} color={folderColor(folderId)} selected={isActive(folderId)} onClick={() => go(folderId)} count={unread} {...dropProps(folderId)} />
 	);
 
 	return (

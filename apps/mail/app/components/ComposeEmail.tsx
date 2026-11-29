@@ -20,6 +20,7 @@ import RichTextEditor from "./RichTextEditor";
 import { AttachButton, AttachmentChips, FromDriveButton, useFileDrop } from "./ComposeAttachments";
 import ScheduleSendButton from "./ScheduleSendButton";
 import { RecipientField } from "~/components/RecipientField";
+import { TemplatesButton } from "~/components/Templates";
 
 export default function ComposeEmail() {
 	const { mailboxId, folder } = useParams<{
@@ -117,6 +118,7 @@ export default function ComposeEmail() {
 						<Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 1 }}>
 							<AttachButton attachments={attachments} disabled={isSending} />
 							<FromDriveButton attachments={attachments} disabled={isSending} />
+							<TemplatesButton mailboxId={mailboxId} subject={subject} setSubject={setSubject} body={body} setBody={setBody} disabled={isSending} />
 							<Button
 								type="button"
 								variant="outlined"

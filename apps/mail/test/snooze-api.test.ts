@@ -90,3 +90,33 @@ describe("Starred view", () => {
 		expect(res.totalCount).toBe(2);
 	});
 });
+
+describe("Mute and mark all read", () => {
+	beforeEach(async () => {
+		await createMailbox();
+	});
+
+	it("files later replies to a muted conversation in Archive, read", async () => {
+		await deliver(mime({ subject: "Noisy", messageId: "<n1@sender.test>" }));
+		const [row] = await list("inbox");
+		expect((await api(`${base}/emails/${row.id}/mute`, post())).status).toBe(200);
+		expect(await list("inbox")).toHaveLength(0);
+		expect(((await (await api(`${base}/emails/${row.id}`)).json()) as { muted: boolean }).muted).toBe(true);
+
+		await deliver(mime({ subject: "Re: Noisy", messageId: "<n2@sender.test>", inReplyTo: "<n1@sender.test>", references: "<n1@sender.test>" }));
+		expect(await list("inbox")).toHaveLength(0);
+		const archived = await list("archive");
+		expect(archived).toHaveLength(1);
+
+		await api(`${base}/emails/${row.id}/unmute`, post());
+		await deliver(mime({ subject: "Re: Noisy", messageId: "<n3@sender.test>", inReplyTo: "<n2@sender.test>", references: "<n1@sender.test> <n2@sender.test>" }));
+		expect((await list("inbox")).map((e) => e.subject)).toEqual(["Re: Noisy"]);
+	});
+
+	it("marks a whole folder read", async () => {
+		for (const subject of ["X", "Y"]) await deliver(mime({ subject }));
+		const res = (await (await api(`${base}/folders/inbox/read`, post())).json()) as { marked: number };
+		expect(res.marked).toBe(2);
+		expect((await list("inbox")).every((e) => e.read)).toBe(true);
+	});
+});

@@ -500,6 +500,7 @@ export class MailboxDO extends DurableObject<Env> {
 			...email,
 			read: !!email.read,
 			starred: !!email.starred,
+			muted: this.#isMuted(email.thread_id ?? email.id),
 			attachments: emailAttachments,
 		};
 	}
@@ -569,6 +570,49 @@ export class MailboxDO extends DurableObject<Env> {
 			.run();
 
 		return this.getEmail(id);
+	}
+
+	// ── Mute ───────────────────────────────────────────────────────
+
+	#isMuted(threadId: string | null | undefined): boolean {
+		if (!threadId) return false;
+		return [...this.ctx.storage.sql.exec(`SELECT 1 FROM muted_threads WHERE thread_id = ?1`, threadId)].length > 0;
+	}
+
+	#threadOf(id: string): string | null {
+		const row = this.db.select({ thread_id: schema.emails.thread_id }).from(schema.emails).where(eq(schema.emails.id, id)).get();
+		return row ? (row.thread_id ?? id) : null;
+	}
+
+	/**
+	 * Mute a conversation, as in Gmail: it leaves the inbox (to Archive) and
+	 * later replies go straight to Archive, read, with no notification.
+	 */
+	async mute(id: string): Promise<boolean> {
+		const thread = this.#threadOf(id);
+		if (!thread) return false;
+		this.ctx.storage.sql.exec(`INSERT OR IGNORE INTO muted_threads (thread_id, created_at) VALUES (?1, ?2)`, thread, Date.now());
+		this.ctx.storage.sql.exec(
+			`UPDATE emails SET folder_id = ?1, snoozed_until = NULL WHERE (thread_id = ?2 OR id = ?2) AND folder_id IN (?3, ?4)`,
+			Folders.ARCHIVE,
+			thread,
+			Folders.INBOX,
+			Folders.SNOOZED,
+		);
+		return true;
+	}
+
+	async unmute(id: string): Promise<boolean> {
+		const thread = this.#threadOf(id);
+		if (!thread) return false;
+		this.ctx.storage.sql.exec(`DELETE FROM muted_threads WHERE thread_id = ?1`, thread);
+		return true;
+	}
+
+	/** Mark everything in a folder read (the folder header's "Mark all as read"). */
+	async markFolderRead(folderId: string): Promise<number> {
+		const cur = this.ctx.storage.sql.exec(`UPDATE emails SET read = 1 WHERE folder_id = ?1 AND read = 0`, folderId);
+		return cur.rowsWritten;
 	}
 
 	async markThreadRead(threadId: string) {
@@ -952,7 +996,9 @@ export class MailboxDO extends DurableObject<Env> {
 			threadId = (await this.findThreadBySubject(p.subject, p.sender || undefined)) ?? input.id;
 		}
 
-		this.insertEmail(Folders.INBOX, {
+		const muted = this.#isMuted(threadId);
+		this.insertEmail(muted ? Folders.ARCHIVE : Folders.INBOX, {
+			read: muted,
 			id: input.id,
 			subject: p.subject,
 			sender: p.sender,
@@ -972,12 +1018,12 @@ export class MailboxDO extends DurableObject<Env> {
 
 		let autoReplied = false;
 		try {
-			autoReplied = await this.maybeAutoReply(input, p, threadId);
+			if (!muted) autoReplied = await this.maybeAutoReply(input, p, threadId);
 		} catch (e) {
 			console.error("Auto-reply failed:", (e as Error).message);
 		}
 
-		return { emailId: input.id, threadId, sender: p.sender, subject: p.subject, autoReplied };
+		return { emailId: input.id, threadId, sender: p.sender, subject: p.subject, autoReplied, muted };
 	}
 
 	/** Queue the vacation reply for an inbound message if the rules allow it. */

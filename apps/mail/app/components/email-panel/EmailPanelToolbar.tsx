@@ -37,6 +37,8 @@ import MoreVertIcon from "@mui/icons-material/MoreVert";
 import PrintOutlinedIcon from "@mui/icons-material/PrintOutlined";
 import ListItemIcon from "@mui/material/ListItemIcon";
 import { SnoozeMenu } from "~/components/SnoozeMenu";
+import NotificationsOffOutlinedIcon from "@mui/icons-material/NotificationsOffOutlined";
+import NotificationsActiveOutlinedIcon from "@mui/icons-material/NotificationsActiveOutlined";
 
 interface EmailPanelToolbarProps {
 	email: Email;
@@ -61,6 +63,8 @@ interface EmailPanelToolbarProps {
 	/** In Snoozed: back to the inbox now. */
 	onUnsnooze?: () => void;
 	onPrint: () => void;
+	/** Mute or unmute the conversation (not offered for drafts and sent mail). */
+	onToggleMute?: () => void;
 }
 
 export default function EmailPanelToolbar({
@@ -82,6 +86,7 @@ export default function EmailPanelToolbar({
 	onSnooze,
 	onUnsnooze,
 	onPrint,
+	onToggleMute,
 }: EmailPanelToolbarProps) {
 	const [snoozeAnchor, setSnoozeAnchor] = useState<HTMLElement | null>(null);
 	const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
@@ -205,6 +210,19 @@ export default function EmailPanelToolbar({
 						</ListItemIcon>
 						<ListItemText primary="Print all" />
 					</MenuItem>
+					{onToggleMute && (
+						<MenuItem
+							onClick={() => {
+								setMoreAnchor(null);
+								onToggleMute();
+							}}
+						>
+							<ListItemIcon>
+								{email.muted ? <NotificationsActiveOutlinedIcon fontSize="small" /> : <NotificationsOffOutlinedIcon fontSize="small" />}
+							</ListItemIcon>
+							<ListItemText primary={email.muted ? "Unmute" : "Mute"} secondary={email.muted ? undefined : "Replies skip the inbox"} />
+						</MenuItem>
+					)}
 					{canSpam && !inSpam && (
 						<MenuItem
 							onClick={() => {

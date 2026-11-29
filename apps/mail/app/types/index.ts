@@ -15,6 +15,15 @@ export interface MailboxSettings {
 	autoReply?: { enabled: boolean; subject: string; message: string; startsAt?: string; endsAt?: string };
 	agentSystemPrompt?: string;
 	agent?: { autoDraft: boolean; model: string };
+	/** Canned replies for compose (plain text). */
+	templates?: MailTemplate[];
+}
+
+export interface MailTemplate {
+	id: string;
+	name: string;
+	subject: string;
+	text: string;
 }
 
 export interface Mailbox {
@@ -53,6 +62,8 @@ export interface Email {
 	has_draft?: boolean;
 	/** List rows: the conversation has a (non-inline) attachment. */
 	has_attachments?: boolean;
+	/** Single email: its conversation is muted (replies skip the inbox). */
+	muted?: boolean;
 	/** In Snoozed: when it comes back to the inbox (ISO time). */
 	snoozed_until?: string | null;
 }
