@@ -1107,7 +1107,7 @@ export default function EmailListRoute() {
 			{/* Email rows */}
 			<Box
 				ref={listRef}
-				sx={{ flex: 1, overflowY: "auto", containerType: "inline-size", containerName: "list", position: "relative", overscrollBehaviorY: "contain" }}
+				sx={{ flex: 1, overflowY: "auto", containerType: "inline-size", containerName: "list", position: "relative", overscrollBehaviorY: "contain", pb: { xs: 11, md: 0 } }}
 				onScroll={(e) => {
 					const top = (e.currentTarget as HTMLElement).scrollTop;
 					setScrolled(top > 24);
@@ -1200,10 +1200,9 @@ export default function EmailListRoute() {
 										bgcolor: checked ? "action.selected" : isSelected ? "action.focus" : unread ? "var(--row-unread-bg)" : "var(--row-read-bg)",
 										// The keyboard cursor (j/k): a bar on the left, as in Gmail.
 										boxShadow: index === cursor && shortcutsOn ? "inset 3px 0 0 var(--mui-palette-primary-main)" : "none",
-										"&:hover .row-actions": { display: "flex" },
 										// Wide list: the hover actions take the date's place, as in Gmail.
-										"@container list (min-width: 760px)": { "&:hover .row-meta": { display: "none" } },
-										"&:hover": { bgcolor: checked ? "action.selected" : "action.hover", boxShadow: index === cursor && shortcutsOn ? "inset 3px 0 0 var(--mui-palette-primary-main)" : "inset 1px 0 0 var(--mui-palette-divider), inset -1px 0 0 var(--mui-palette-divider), 0 1px 2px 0 rgba(60,64,67,.3), 0 1px 3px 1px rgba(60,64,67,.15)", zIndex: 1, position: "relative" },
+										"@container list (min-width: 760px)": { "@media (hover: hover)": { "&:hover .row-meta": { display: "none" } } },
+										"@media (hover: hover)": { "&:hover .row-actions": { display: "flex" }, "&:hover": { bgcolor: checked ? "action.selected" : "action.hover", boxShadow: index === cursor && shortcutsOn ? "inset 3px 0 0 var(--mui-palette-primary-main)" : "inset 1px 0 0 var(--mui-palette-divider), inset -1px 0 0 var(--mui-palette-divider), 0 1px 2px 0 rgba(60,64,67,.3), 0 1px 3px 1px rgba(60,64,67,.15)", zIndex: 1, position: "relative" } },
 									}}
 								>
 									<Checkbox

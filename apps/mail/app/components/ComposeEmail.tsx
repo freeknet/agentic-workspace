@@ -21,6 +21,8 @@ import { AttachButton, AttachmentChips, FromDriveButton, useFileDrop } from "./C
 import ScheduleSendButton from "./ScheduleSendButton";
 import { RecipientField } from "~/components/RecipientField";
 import { TemplatesButton } from "~/components/Templates";
+import useMediaQuery from "@mui/material/useMediaQuery";
+import type { Theme } from "@mui/material/styles";
 
 export default function ComposeEmail() {
 	const { mailboxId, folder } = useParams<{
@@ -57,12 +59,14 @@ export default function ComposeEmail() {
 		closeComposeModal();
 	};
 
+	const phone = useMediaQuery((t: Theme) => t.breakpoints.down("md"));
 	return (
 		<Dialog
 			open={isComposeModalOpen}
 			onClose={() => !isSending && discard()}
 			fullWidth
 			maxWidth="md"
+			fullScreen={phone}
 		>
 			<DialogTitle sx={{ fontWeight: 600 }}>{formTitle}</DialogTitle>
 			<DialogContent dividers>
@@ -80,7 +84,7 @@ export default function ComposeEmail() {
 				>
 					{error && <Alert severity="error">{error}</Alert>}
 					<Box sx={{ display: "flex", alignItems: "flex-start", gap: 1 }}>
-						<Box sx={{ flex: 1 }}>
+						<Box sx={{ flex: 1, minWidth: 0 }}>
 							<RecipientField mailboxId={mailboxId} label="To" value={to} onChange={setTo} placeholder="To" />
 						</Box>
 						{!showCcBcc && (

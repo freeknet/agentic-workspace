@@ -27,7 +27,7 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { useQuery } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { formatBytes } from "~/lib/utils";
 import { useMailbox, useUpdateMailbox } from "~/queries/mailboxes";
@@ -302,8 +302,12 @@ export default function SettingsRoute() {
 	const [isSaving, setIsSaving] = useState(false);
 	const prefs = usePrefs();
 
+	// Fill the form once per mailbox: a later refetch (after saving a filter or
+	// template) must not overwrite what's being typed.
+	const filledFor = useRef<string | null>(null);
 	useEffect(() => {
-		if (!mailbox) return;
+		if (!mailbox || filledFor.current === mailbox.id) return;
+		filledFor.current = mailbox.id;
 		const st = mailbox.settings;
 		setAutoDraft(!!st?.agent?.autoDraft);
 		setAgentModel(st?.agent?.model || DEFAULT_AGENT_MODEL);

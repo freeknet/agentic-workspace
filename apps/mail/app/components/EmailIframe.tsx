@@ -56,7 +56,7 @@ const REMOTE_CONTENT = /(?:src|background)\s*=\s*["']?\s*https?:|url\(\s*["']?\s
 
 // The only script allowed in the frame (B7). Its hash goes in the CSP, so
 // any other inline script that survives sanitising is blocked.
-const HEIGHT_SCRIPT = `function reportHeight(){var h=document.body.scrollHeight;if(h>0)parent.postMessage({__emailIframeHeight:true,height:h},"*");}reportHeight();setTimeout(reportHeight,50);setTimeout(reportHeight,150);setTimeout(reportHeight,400);window.addEventListener("load",reportHeight);` +
+const HEIGHT_SCRIPT = `function reportHeight(){var h=document.body.scrollHeight;if(h>0)parent.postMessage({__emailIframeHeight:true,height:h},"*");}reportHeight();setTimeout(reportHeight,50);setTimeout(reportHeight,150);setTimeout(reportHeight,400);window.addEventListener("load",reportHeight);if(window.ResizeObserver)new ResizeObserver(reportHeight).observe(document.documentElement);` +
 	// Phones: a sideways swipe on the message is passed up to change conversation,
 	// unless the email itself is wider than the screen and scrolls.
 	`var sx=null,sy,st,sc;addEventListener("touchstart",function(e){sx=null;if(e.touches.length!==1)return;var t=e.touches[0];sx=t.clientX;sy=t.clientY;st=Date.now();sc=document.documentElement.scrollWidth>innerWidth+2;for(var el=e.target;el&&el.nodeType===1&&el!==document.body;el=el.parentElement){if(el.scrollWidth>el.clientWidth+2){var o=getComputedStyle(el).overflowX;if(o==="auto"||o==="scroll"){sc=true;break}}}},{passive:true});addEventListener("touchend",function(e){if(sx===null||sc)return;var t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy;sx=null;if(Math.abs(dx)>70&&Math.abs(dx)>2*Math.abs(dy)&&Date.now()-st<700)parent.postMessage({__emailSwipe:dx<0?"left":"right"},"*")},{passive:true});`;

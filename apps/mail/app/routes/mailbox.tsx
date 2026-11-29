@@ -109,7 +109,7 @@ export default function MailboxRoute() {
 			</Box>
 			<Box sx={{ display: "flex", flex: 1, minHeight: 0 }}>
 				<Sidebar />
-				<Box component="main" sx={{ flex: 1, minWidth: 0, display: "flex", pr: { md: 2 }, pb: { xs: fullScreen ? 0 : `${NAV_BAR_HEIGHT}px`, md: 2 } }}>
+				<Box component="main" sx={{ flex: 1, minWidth: 0, display: "flex", pr: { md: 2 }, pb: { xs: fullScreen ? 0 : `calc(${NAV_BAR_HEIGHT}px + env(safe-area-inset-bottom, 0px))`, md: 2 } }}>
 					<Box sx={{ ...(ownCards ? {} : card), flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
 						<Outlet />
 					</Box>

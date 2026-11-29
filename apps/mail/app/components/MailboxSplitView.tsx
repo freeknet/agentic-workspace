@@ -5,11 +5,14 @@
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
 import Fade from "@mui/material/Fade";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import ComposePanel from "~/components/ComposePanel";
 import EmailPanel from "~/components/EmailPanel";
 import { DEFAULT_PREFS, usePrefs } from "~/lib/prefs";
 import { ResizeHandle } from "~/shell/Resizer";
+
+/** useLayoutEffect in the browser (measure before paint), useEffect on the server. */
+const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 interface MailboxSplitViewProps {
 	selectedEmailId: string | null;
@@ -33,9 +36,11 @@ export default function MailboxSplitView({ selectedEmailId, isComposing, childre
 	// The list can't crowd the message out: cap it by the space actually there.
 	const box = useRef<HTMLDivElement>(null);
 	const [room, setRoom] = useState({ w: 0, h: 0 });
-	useEffect(() => {
+	useIsoLayoutEffect(() => {
 		const el = box.current;
 		if (!el) return;
+		const r = el.getBoundingClientRect();
+		setRoom({ w: r.width, h: r.height });
 		const ro = new ResizeObserver(([entry]) => setRoom({ w: entry.contentRect.width, h: entry.contentRect.height }));
 		ro.observe(el);
 		return () => ro.disconnect();

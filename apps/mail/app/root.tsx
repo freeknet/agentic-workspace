@@ -111,7 +111,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
 export function HydrateFallback() {
 	return (
-		<Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100vh" }}>
+		<Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100dvh" }}>
 			<CircularProgress />
 		</Box>
 	);

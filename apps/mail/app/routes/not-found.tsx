@@ -13,7 +13,7 @@ export default function NotFoundRoute() {
 	const navigate = useNavigate();
 
 	return (
-		<Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100vh" }}>
+		<Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100dvh" }}>
 			<Stack spacing={2} sx={{ alignItems: "center", textAlign: "center", p: 4 }}>
 				<ReportProblemOutlinedIcon sx={{ fontSize: 48, color: "text.disabled" }} />
 				<Typography variant="h6">404 — Page Not Found</Typography>
