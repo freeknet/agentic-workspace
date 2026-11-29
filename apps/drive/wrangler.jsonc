@@ -18,7 +18,9 @@
 		// Public origin used to build share links.
 		"PUBLIC_URL": "https://drive.example.com",
 		// The agentic-inbox app, for the Mail | Drive switcher (optional).
-		"MAIL_URL": "https://mail.example.com"
+		"MAIL_URL": "https://mail.example.com",
+		// The admin console, for the apps launcher (optional).
+		"ADMIN_URL": "https://admin.example.com"
 	},
 	"routes": [
 		{ "pattern": "drive.example.com", "custom_domain": true }

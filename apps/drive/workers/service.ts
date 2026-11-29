@@ -6,7 +6,7 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { FREE_STORAGE_BYTES } from "../shared/limits";
 import type { Item } from "./drive-do";
-import { abortUpload, beginUpload, completeUpload, putFile, uploadPart, type BeginUpload } from "./files";
+import { abortUpload, beginUpload, completeUpload, indexBatch, putFile, uploadPart, type BeginUpload } from "./files";
 import { shareExpiry, shareUrl } from "./api";
 import { driveStub, type Env } from "./types";
 
@@ -66,5 +66,36 @@ export class DriveService extends WorkerEntrypoint<Env> {
 	async createShareLink(itemId: string, days?: number | null) {
 		const s = await driveStub(this.env).createShare(itemId, shareExpiry(days));
 		return { url: shareUrl(this.env, s.token), token: s.token, expiresAt: s.expires_at };
+	}
+}
+
+/**
+ * RPC entrypoint for the admin console (agentic-admin). Separate from
+ * DriveService so Mail's binding can't reach admin actions.
+ */
+export class DriveAdmin extends WorkerEntrypoint<Env> {
+	async overview() {
+		const drive = driveStub(this.env);
+		const [stats, shares, index, trash] = await Promise.all([drive.stats(), drive.listAllShares(), drive.indexStatus(), drive.listTrash()]);
+		return { url: this.env.PUBLIC_URL, ...stats, limit: FREE_STORAGE_BYTES, shares: shares.length, index, trashItems: trash.length };
+	}
+
+	async shares() {
+		const list = await driveStub(this.env).listAllShares();
+		return list.map((s) => ({ ...s, url: shareUrl(this.env, s.token) }));
+	}
+
+	async revokeShare(token: string) {
+		return driveStub(this.env).revokeShare(token);
+	}
+
+	async emptyTrash() {
+		return driveStub(this.env).emptyTrash();
+	}
+
+	/** Indexes a batch of files not yet searchable; `done` when there are none left. */
+	async reindex() {
+		const looked = await indexBatch(this.env, 25);
+		return { indexed: looked, done: looked < 25 };
 	}
 }

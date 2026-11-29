@@ -582,6 +582,24 @@ export class DriveDO extends DurableObject<Env> {
 		] as Share[];
 	}
 
+	/** Every live share link with its file (for the admin console). */
+	listAllShares(): Array<Share & { name: string; size: number; mime: string | null }> {
+		return [
+			...this.sql.exec(
+				`SELECT s.*, i.name, i.size, i.mime FROM shares s JOIN items i ON i.id = s.item_id
+				 WHERE (s.expires_at IS NULL OR s.expires_at > ?) AND i.trashed_at IS NULL ORDER BY s.created_at DESC`,
+				Date.now(),
+			),
+		] as unknown as Array<Share & { name: string; size: number; mime: string | null }>;
+	}
+
+	/** How much of the drive the search index covers. */
+	indexStatus(): { files: number; indexed: number } {
+		const files = [...this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM items WHERE kind = 'file' AND trashed_at IS NULL")][0]?.n ?? 0;
+		const indexed = [...this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM indexed_items x JOIN items i ON i.id = x.item_id WHERE i.trashed_at IS NULL")][0]?.n ?? 0;
+		return { files, indexed };
+	}
+
 	revokeShare(token: string): boolean {
 		return this.sql.exec("DELETE FROM shares WHERE token = ?", token).rowsWritten > 0;
 	}

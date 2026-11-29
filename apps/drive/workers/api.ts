@@ -39,7 +39,7 @@ export function shareExpiry(days: number | null | undefined): number | null {
 }
 
 /** Settings the browser needs: where the Mail app lives, for the app switcher. */
-api.get("/config", (c) => c.json({ mailUrl: c.env.MAIL_URL || null }));
+api.get("/config", (c) => c.json({ mailUrl: c.env.MAIL_URL || null, adminUrl: c.env.ADMIN_URL || null }));
 
 // ── browsing ───────────────────────────────────────────────────────
 

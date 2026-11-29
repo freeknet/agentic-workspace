@@ -1,4 +1,4 @@
-// Shared shell: keep identical in agentic-inbox and agentic-drive (app/shell/).
+// Shared shell: keep identical in agentic-inbox, agentic-drive and agentic-admin (app/shell/).
 //
 // Keyboard shortcuts (Gmail-style single keys and "g then x" sequences), the
 // "?" help dialog, and the Ctrl+K command palette.

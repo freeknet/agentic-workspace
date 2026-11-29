@@ -1,4 +1,4 @@
-// Shared shell: keep identical in agentic-inbox and agentic-drive (app/shell/).
+// Shared shell: keep identical in agentic-inbox, agentic-drive and agentic-admin (app/shell/).
 //
 // Installable-app support for both apps: service worker registration and the
 // "new version" prompt, the install button, the offline notice, the title-bar

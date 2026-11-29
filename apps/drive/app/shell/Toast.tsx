@@ -1,4 +1,4 @@
-// Shared shell: keep identical in agentic-inbox and agentic-drive (app/shell/).
+// Shared shell: keep identical in agentic-inbox, agentic-drive and agentic-admin (app/shell/).
 //
 // The look of a toast in both apps: Google's dark snackbar with an icon,
 // actions, a close button and a thin bar that counts down. It closes itself;

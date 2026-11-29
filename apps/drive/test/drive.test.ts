@@ -213,7 +213,7 @@ describe("share links", () => {
 
 describe("config", () => {
 	it("tells the browser where Mail lives, for the app switcher", async () => {
-		expect((await call("GET", "/api/config")).data).toEqual({ mailUrl: "https://mail.example.com" });
+		expect((await call("GET", "/api/config")).data).toMatchObject({ mailUrl: "https://mail.example.com" });
 	});
 });
 

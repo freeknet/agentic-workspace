@@ -8,7 +8,7 @@ import { share } from "./share";
 import type { Env } from "./types";
 
 export { DriveDO } from "./drive-do";
-export { DriveService } from "./service";
+export { DriveAdmin, DriveService } from "./service";
 
 export const cloudflareContext = createContext<{ env: Env; ctx: ExecutionContext }>();
 

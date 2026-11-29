@@ -1,4 +1,4 @@
-// Shared service worker: keep identical in agentic-inbox and agentic-drive (public/sw.js).
+// Shared service worker: keep identical in agentic-inbox, agentic-drive and agentic-admin (public/sw.js).
 //
 // What it does:
 // - Pages: network first (Cloudflare Access redirects pass straight through).
