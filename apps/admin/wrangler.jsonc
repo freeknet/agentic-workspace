@@ -13,7 +13,7 @@
 		// Cloudflare Access: the team domain and the audience tag of the "agentic-admin"
 		// Access app (not secrets). Until POLICY_AUD is set the console refuses every request.
 		"TEAM_DOMAIN": "https://your-team.cloudflareaccess.com",
-		"POLICY_AUD": "",
+		"POLICY_AUD": "c54431815f67fa170e44ad362951875919845079c4053e8d413ca1bb2e60d3d2",
 		"MAIL_URL": "https://mail.example.com",
 		"DRIVE_URL": "https://drive.example.com"
 	},
