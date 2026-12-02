@@ -17,6 +17,7 @@ import { useNavigate } from "react-router";
 import { Loading, Page } from "~/components/ui";
 import { api, ApiError, isError } from "~/lib/api";
 import { formatBytes } from "~/lib/format";
+import type { MailConfig } from "../../shared/types";
 
 export function meta() {
 	return [{ title: "Users – Admin console" }];
@@ -32,14 +33,16 @@ export default function Users() {
 	const [adding, setAdding] = useState(false);
 	const mail = data && !isError(data.mail) ? data.mail : null;
 	const boxes = mail?.mailboxes ?? [];
-	const free = (mail?.config.emailAddresses ?? []).filter((a) => !boxes.some((b) => b.id.toLowerCase() === a.toLowerCase()));
+	const config = mail?.config ?? null;
+	const freeFixed = (config?.emailAddresses ?? []).filter((a) => !boxes.some((b) => b.id.toLowerCase() === a.toLowerCase()));
+	const canAdd = !!config && boxes.length < config.maxMailboxes && (config.mailboxCreation !== "fixed" || freeFixed.length > 0);
 
 	return (
 		<Page
 			title="Users"
 			subtitle="Each user is a mailbox on your domain, with its own mail, labels, contacts and settings."
 			actions={
-				<Button variant="contained" startIcon={<PersonAddAltOutlinedIcon />} onClick={() => setAdding(true)} disabled={!free.length && !!mail?.config.emailAddresses.length}>
+				<Button variant="contained" startIcon={<PersonAddAltOutlinedIcon />} onClick={() => setAdding(true)} disabled={!canAdd}>
 					Add user
 				</Button>
 			}
@@ -85,36 +88,46 @@ export default function Users() {
 								{b.autoReply && <Chip size="small" label="Auto-reply on" />}
 								{b.forwarding && <Chip size="small" label="Forwarding" />}
 								{b.autoDraft && <Chip size="small" label="AI drafts" />}
+								{b.members.length > 0 && <Chip size="small" variant="outlined" label={`${b.members.length} member${b.members.length === 1 ? "" : "s"}`} />}
 							</Box>
 						</Box>
 					))}
 				</Paper>
 			)}
-			<AddUserDialog open={adding} onClose={() => setAdding(false)} addresses={free} domains={mail?.config.domains ?? []} />
+			<AddUserDialog open={adding} onClose={() => setAdding(false)} config={config ? { ...config, emailAddresses: freeFixed } : null} count={boxes.length} />
 		</Page>
 	);
 }
 
-function AddUserDialog({ open, onClose, addresses, domains }: { open: boolean; onClose: () => void; addresses: string[]; domains: string[] }) {
+function AddUserDialog({ open, onClose, config, count }: { open: boolean; onClose: () => void; config: MailConfig | null; count: number }) {
 	const qc = useQueryClient();
-	const [address, setAddress] = useState("");
+	const domains = config?.domains ?? [];
+	const fixed = config?.mailboxCreation === "fixed";
+	const freeFixed = (config?.emailAddresses ?? []).filter((a) => a);
+	const [local, setLocal] = useState("");
+	const [domain, setDomain] = useState("");
+	const [pick, setPick] = useState("");
 	const [name, setName] = useState("");
 	const [error, setError] = useState("");
 	const [busy, setBusy] = useState(false);
-	const restricted = addresses.length > 0;
-	const value = address || (restricted ? addresses[0] : "");
+	const dom = domain || domains[0] || "";
+	const address = fixed ? pick || freeFixed[0] || "" : `${local.trim().toLowerCase()}@${dom}`;
+	const full = config ? count >= config.maxMailboxes : false;
 	return (
-		<Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
+		<Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
 			<form
 				onSubmit={async (e) => {
 					e.preventDefault();
 					setBusy(true);
 					setError("");
 					try {
-						await api.createMailbox(value, name.trim() || value.split("@")[0]);
+						await api.createMailbox(address, name.trim() || address.split("@")[0]);
 						await qc.invalidateQueries({ queryKey: ["overview"] });
+						setLocal("");
+						setName("");
 						onClose();
 					} catch (err) {
+						// Mail's policy explains why (reserved name, limit, domain…).
 						setError(err instanceof ApiError ? err.message : "Couldn't add the user");
 					} finally {
 						setBusy(false);
@@ -124,16 +137,38 @@ function AddUserDialog({ open, onClose, addresses, domains }: { open: boolean; o
 				<DialogTitle>Add a user</DialogTitle>
 				<DialogContent sx={{ display: "grid", gap: 2, pt: "8px !important" }}>
 					<TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-					{restricted ? (
-						<TextField select label="Email address" value={value} onChange={(e) => setAddress(e.target.value)} helperText="Addresses this deployment is set up for (EMAIL_ADDRESSES)">
-							{addresses.map((a) => (
+					{fixed ? (
+						<TextField select label="Email address" value={address} onChange={(e) => setPick(e.target.value)} helperText="This deployment only allows the addresses in EMAIL_ADDRESSES (MAILBOX_CREATION is fixed)">
+							{freeFixed.map((a) => (
 								<MenuItem key={a} value={a}>
 									{a}
 								</MenuItem>
 							))}
 						</TextField>
 					) : (
-						<TextField label="Email address" type="email" required value={address} onChange={(e) => setAddress(e.target.value)} helperText={domains.length ? `On ${domains.join(" or ")}` : undefined} />
+						<Box sx={{ display: "flex", gap: 1, alignItems: "flex-start" }}>
+							<TextField label="Username" value={local} onChange={(e) => setLocal(e.target.value.replace(/\s/g, ""))} required sx={{ flex: 1 }} slotProps={{ htmlInput: { autoCapitalize: "none", spellCheck: false, maxLength: 64 } }} />
+							<Typography sx={{ mt: 2 }}>@</Typography>
+							<TextField select label="Domain" value={dom} onChange={(e) => setDomain(e.target.value)} sx={{ minWidth: 180 }}>
+								{domains.map((d) => (
+									<MenuItem key={d} value={d}>
+										{d}
+									</MenuItem>
+								))}
+							</TextField>
+						</Box>
+					)}
+					{config && (
+						<Typography variant="caption" color="text.secondary">
+							{count} of {config.maxMailboxes} mailboxes used (MAX_MAILBOXES).
+							{config.reserved.length ? ` Reserved names: ${config.reserved.join(", ")}.` : ""} Letters, numbers, dots, dashes and underscores.
+							{config.plusAddressing ? " Mail to name+anything@ arrives in name@." : ""}
+						</Typography>
+					)}
+					{full && (
+						<Typography variant="body2" color="error">
+							The mailbox limit is reached. Raise MAX_MAILBOXES in Mail's wrangler.jsonc to add more.
+						</Typography>
 					)}
 					{error && (
 						<Typography variant="body2" color="error">
@@ -143,7 +178,7 @@ function AddUserDialog({ open, onClose, addresses, domains }: { open: boolean; o
 				</DialogContent>
 				<DialogActions>
 					<Button onClick={onClose}>Cancel</Button>
-					<Button type="submit" variant="contained" disabled={busy || !value}>
+					<Button type="submit" variant="contained" disabled={busy || full || (fixed ? !address : !local.trim())}>
 						Add user
 					</Button>
 				</DialogActions>

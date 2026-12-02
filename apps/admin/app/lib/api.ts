@@ -1,5 +1,5 @@
 /** Browser client for the admin console's API. */
-import type { DriveOverview, DriveShare, MailboxDetail, MailboxSettings, MailOverview } from "../../shared/types";
+import type { AuditEntry, DriveOverview, DriveShare, MailboxDetail, MailboxSettings, MailOverview } from "../../shared/types";
 
 export class ApiError extends Error {
 	constructor(
@@ -32,6 +32,8 @@ export const api = {
 	saveSettings: (id: string, settings: MailboxSettings) => request<MailboxSettings>("PUT", `/api/mailboxes/${encodeURIComponent(id)}/settings`, settings),
 	createMailbox: (email: string, name: string) => request<{ id: string }>("POST", "/api/mailboxes", { email, name }),
 	deleteMailbox: (id: string, confirm: string) => request<void>("DELETE", `/api/mailboxes/${encodeURIComponent(id)}`, { confirm }),
+	setMembers: (id: string, members: string[]) => request<{ members: string[] }>("PUT", `/api/mailboxes/${encodeURIComponent(id)}/members`, { members }),
+	audit: () => request<{ entries: AuditEntry[] }>("GET", "/api/audit"),
 	removeDevice: (id: string, endpoint: string) => request<void>("DELETE", `/api/mailboxes/${encodeURIComponent(id)}/devices`, { endpoint }),
 	shares: () => request<{ shares: DriveShare[] }>("GET", "/api/drive/shares"),
 	revokeShare: (token: string) => request<{ revoked: boolean }>("DELETE", `/api/drive/shares/${encodeURIComponent(token)}`),

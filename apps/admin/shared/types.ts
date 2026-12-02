@@ -18,12 +18,28 @@ export interface MailboxSummary {
 	autoReply: boolean;
 	forwarding: boolean;
 	autoDraft: boolean;
+	/** Access sign-in emails allowed to open it; empty: anyone Access lets in (unless requireMembers). */
+	members: string[];
 }
 
 export interface MailConfig {
 	domains: string[];
 	emailAddresses: string[];
+	/** MAILBOX_CREATION: "fixed" (only emailAddresses), "admin" (this console adds any valid address), "open". */
+	mailboxCreation: "fixed" | "admin" | "open";
+	maxMailboxes: number;
+	reserved: string[];
+	plusAddressing: boolean;
+	requireMembers: boolean;
 	url: string;
+}
+
+export interface AuditEntry {
+	at: number;
+	actor: string;
+	action: string;
+	target: string;
+	detail?: string;
 }
 
 export interface MailOverview {
@@ -45,6 +61,7 @@ export interface MailboxSettings {
 export interface MailboxDetail {
 	id: string;
 	settings: MailboxSettings;
+	members: string[];
 	storage: MailboxSummary["storage"];
 	ai: { day: string; neurons: number; limit: number; models: Array<{ model: string; calls: number; input_tokens: number; output_tokens: number; neurons: number }> };
 	aiHistory: Array<{ day: string; neurons: number; calls: number }>;
@@ -81,10 +98,12 @@ export interface MailAdminRpc {
 	config(): Promise<MailConfig>;
 	overview(): Promise<MailOverview>;
 	mailbox(id: string): Promise<MailboxDetail>;
-	updateSettings(id: string, settings: unknown): Promise<MailboxSettings>;
-	createMailbox(email: string, name: string): Promise<{ id: string; email: string; name: string }>;
-	deleteMailbox(id: string): Promise<boolean>;
-	removeDevice(id: string, endpoint: string): Promise<boolean>;
+	updateSettings(id: string, settings: unknown, actor: string): Promise<MailboxSettings>;
+	setMembers(id: string, members: string[], actor: string): Promise<string[]>;
+	createMailbox(email: string, name: string, actor: string): Promise<{ id: string; email: string; name: string }>;
+	deleteMailbox(id: string, actor: string): Promise<boolean>;
+	removeDevice(id: string, endpoint: string, actor: string): Promise<boolean>;
+	auditLog(limit?: number): Promise<AuditEntry[]>;
 }
 
 export interface DriveAdminRpc {

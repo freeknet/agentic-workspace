@@ -2,6 +2,8 @@ import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import DeleteForeverOutlinedIcon from "@mui/icons-material/DeleteForeverOutlined";
 import DevicesOutlinedIcon from "@mui/icons-material/DevicesOutlined";
+import LockPersonOutlinedIcon from "@mui/icons-material/LockPersonOutlined";
+import Chip from "@mui/material/Chip";
 import MailOutlineIcon from "@mui/icons-material/MailOutlined";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import StorageOutlinedIcon from "@mui/icons-material/StorageOutlined";
@@ -21,7 +23,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link as RouterLink, useNavigate, useParams } from "react-router";
 import { Card, DailyBars, Grid, Loading, Meter, Page, Stat } from "~/components/ui";
-import { api, ApiError } from "~/lib/api";
+import { api, ApiError, isError } from "~/lib/api";
 import { formatBytes, formatDate } from "~/lib/format";
 import type { MailboxSettings } from "../../shared/types";
 
@@ -46,6 +48,8 @@ export default function User() {
 	const qc = useQueryClient();
 	const { data, isPending, error } = useQuery({ queryKey: ["mailbox", id], queryFn: () => api.mailbox(id) });
 	const { data: me } = useQuery({ queryKey: ["me"], queryFn: api.me, staleTime: Number.POSITIVE_INFINITY });
+	const { data: ov } = useQuery({ queryKey: ["overview"], queryFn: api.overview });
+	const overview = ov && !isError(ov.mail) ? ov.mail.config : null;
 	const [form, setForm] = useState<MailboxSettings | null>(null);
 	const [saved, setSaved] = useState("");
 	const [saveError, setSaveError] = useState("");
@@ -158,6 +162,8 @@ export default function User() {
 					))}
 				</Card>
 
+				<MembersCard id={id} members={data.members} requireMembers={!!overview?.requireMembers} />
+
 				<Card title="Notification devices" icon={<DevicesOutlinedIcon />} color="#1a73e8">
 					{data.devices.length === 0 ? (
 						<Typography variant="body2" color="text.secondary">
@@ -210,6 +216,74 @@ export default function User() {
 				}}
 			/>
 		</Page>
+	);
+}
+
+/**
+ * Who may open this mailbox in Mail: Access sign-in emails. With none, anyone
+ * your Access policy lets in can (unless REQUIRE_MAILBOX_MEMBERS is on).
+ * People also need the Access policy to let them sign in at all.
+ */
+function MembersCard({ id, members, requireMembers }: { id: string; members: string[]; requireMembers: boolean }) {
+	const qc = useQueryClient();
+	const [list, setList] = useState(members);
+	const [adding, setAdding] = useState("");
+	const [msg, setMsg] = useState("");
+	const [err, setErr] = useState("");
+	const dirty = list.join(",") !== members.join(",");
+	const add = () => {
+		const e = adding.trim().toLowerCase();
+		if (!e) return;
+		if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return setErr("Not an email address");
+		setErr("");
+		if (!list.includes(e)) setList([...list, e]);
+		setAdding("");
+	};
+	return (
+		<Card title="Who can open this mailbox" icon={<LockPersonOutlinedIcon />} color="#188038">
+			<Typography variant="body2" color="text.secondary">
+				{list.length
+					? "Only these Cloudflare Access sign-ins can open it in Mail."
+					: requireMembers
+						? "No one can open it yet (REQUIRE_MAILBOX_MEMBERS is on). Add the people who should."
+						: "Anyone your Access policy lets in can open it. Add people to limit it to them."}
+			</Typography>
+			<Box sx={{ display: "flex", gap: 0.5, flexWrap: "wrap" }}>
+				{list.map((m) => (
+					<Chip key={m} label={m} onDelete={() => setList(list.filter((x) => x !== m))} />
+				))}
+			</Box>
+			<Box sx={{ display: "flex", gap: 1 }}>
+				<TextField size="small" fullWidth placeholder="person@example.com" value={adding} onChange={(e) => setAdding(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), add())} error={!!err} helperText={err || "Their Access sign-in email"} />
+				<Button onClick={add}>Add</Button>
+			</Box>
+			<Typography variant="caption" color="text.secondary">
+				They also need to be allowed by Mail's Access policy in Cloudflare Zero Trust.
+			</Typography>
+			<Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+				<Button
+					variant="contained"
+					disabled={!dirty}
+					onClick={async () => {
+						setMsg("");
+						try {
+							const r = await api.setMembers(id, list);
+							setList(r.members);
+							setMsg("Saved");
+							void qc.invalidateQueries({ queryKey: ["mailbox", id] });
+							void qc.invalidateQueries({ queryKey: ["overview"] });
+						} catch (e) {
+							setErr(e instanceof ApiError ? e.message : "Couldn't save");
+						}
+					}}
+				>
+					Save
+				</Button>
+				<Typography variant="body2" color="success.main">
+					{msg}
+				</Typography>
+			</Box>
+		</Card>
 	);
 }
 

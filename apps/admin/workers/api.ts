@@ -35,25 +35,35 @@ api.get("/overview", async (c) => {
 
 api.get("/mailboxes/:id", async (c) => c.json(await c.env.MAIL.mailbox(email.parse(c.req.param("id")))));
 
-api.put("/mailboxes/:id/settings", async (c) => c.json(await c.env.MAIL.updateSettings(email.parse(c.req.param("id")), await c.req.json())));
+// Every change carries who made it, for Mail's audit log.
+const actor = (c: { get: (k: "identity") => Vars["identity"] }) => c.get("identity").email;
+
+api.put("/mailboxes/:id/settings", async (c) => c.json(await c.env.MAIL.updateSettings(email.parse(c.req.param("id")), await c.req.json(), actor(c))));
+
+api.put("/mailboxes/:id/members", async (c) => {
+	const { members } = z.object({ members: z.array(z.string().max(254)).max(50) }).parse(await c.req.json());
+	return c.json({ members: await c.env.MAIL.setMembers(email.parse(c.req.param("id")), members, actor(c)) });
+});
 
 api.post("/mailboxes", async (c) => {
 	const b = z.object({ email, name: z.string().trim().min(1).max(200) }).parse(await c.req.json());
-	return c.json(await c.env.MAIL.createMailbox(b.email, b.name), 201);
+	return c.json(await c.env.MAIL.createMailbox(b.email, b.name, actor(c)), 201);
 });
+
+api.get("/audit", async (c) => c.json({ entries: await c.env.MAIL.auditLog(200) }));
 
 api.delete("/mailboxes/:id", async (c) => {
 	const id = email.parse(c.req.param("id"));
 	// Deleting everything needs the address typed back, as a guard against slips.
 	const { confirm } = z.object({ confirm: z.string() }).parse(await c.req.json().catch(() => ({})));
 	if (confirm.trim().toLowerCase() !== id.toLowerCase()) return c.json({ error: "Type the mailbox address to confirm" }, 400);
-	await c.env.MAIL.deleteMailbox(id);
+	await c.env.MAIL.deleteMailbox(id, actor(c));
 	return c.body(null, 204);
 });
 
 api.delete("/mailboxes/:id/devices", async (c) => {
 	const { endpoint } = z.object({ endpoint: z.url().max(2000) }).parse(await c.req.json());
-	await c.env.MAIL.removeDevice(email.parse(c.req.param("id")), endpoint);
+	await c.env.MAIL.removeDevice(email.parse(c.req.param("id")), endpoint, actor(c));
 	return c.body(null, 204);
 });
 
