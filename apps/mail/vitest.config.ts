@@ -16,6 +16,8 @@ export default defineConfig({
 					// Production restricts mailbox creation to the real address; tests use example.com.
 					DOMAINS: "example.com",
 					EMAIL_ADDRESSES: [],
+					// Tests create mailboxes through the web API, which "open" allows.
+					MAILBOX_CREATION: "open",
 					RESEND_API_KEY: "re_test_key",
 					RESEND_WEBHOOK_SECRET: "whsec_dGVzdC13ZWJob29rLXNlY3JldC0wMTIzNDU2Nzg5",
 				},

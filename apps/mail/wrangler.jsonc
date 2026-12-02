@@ -17,7 +17,16 @@
 		"DOMAINS": "example.com",
 		// The admin console, for the apps launcher (optional).
 		"ADMIN_URL": "https://admin.example.com",
+		// Mailboxes (see workers/lib/mailbox-policy.ts and the README):
+		// EMAIL_ADDRESSES are set up automatically; MAILBOX_CREATION "admin" lets the admin
+		// console add any valid address on DOMAINS ("fixed": only EMAIL_ADDRESSES; "open": Mail's
+		// own New mailbox button too). MAX_MAILBOXES caps how many exist. RESERVED_ADDRESSES
+		// (default: admin@, hostmaster@, postmaster@, webmaster@ and other system names) and
+		// PLUS_ADDRESSING ("off" to disable user+tag@) are optional. REQUIRE_MAILBOX_MEMBERS "true"
+		// makes a mailbox with no members open for no one.
 		"EMAIL_ADDRESSES": ["lawrence@example.com"],
+		"MAILBOX_CREATION": "admin",
+		"MAX_MAILBOXES": "10",
 		"TEAM_DOMAIN": "https://your-team.cloudflareaccess.com",
 		// Audience tag of the "agentic-inbox" Access app on mail.example.com (not a secret).
 		"POLICY_AUD": "0dc6ce644b85a17693e4bfb58708239d2fabd927b2b14eed0e35074b0aac15a1"

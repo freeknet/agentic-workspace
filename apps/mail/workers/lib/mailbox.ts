@@ -10,6 +10,7 @@
 import { createMiddleware } from "hono/factory";
 import type { MailboxDO } from "../durableObject";
 import type { Env } from "../types";
+import { canOpen, identityOf, readSettings } from "./mailbox-access";
 
 export type MailboxContext = {
 	Bindings: Env;
@@ -23,10 +24,10 @@ export const requireMailbox = createMiddleware<MailboxContext>(async (c, next) =
 	if (!rawId) return c.json({ error: "Mailbox ID required" }, 400);
 	const mailboxId = decodeURIComponent(rawId);
 
-	// Verify mailbox exists
-	const key = `mailboxes/${mailboxId}.json`;
-	const obj = await c.env.BUCKET.head(key);
-	if (!obj) {
+	// The mailbox must exist and this user must be allowed to open it.
+	// Both answer "Not found", so other people's mailboxes don't show.
+	const settings = await readSettings(c.env, mailboxId);
+	if (!settings || !canOpen(c.env, settings, identityOf(c.req.raw))) {
 		return c.json({ error: "Not found" }, 404);
 	}
 

@@ -8,10 +8,10 @@ import { jwtVerify, createRemoteJWKSet, type JWTPayload } from "jose";
 import { createContext, createRequestHandler, RouterContextProvider } from "react-router";
 import { app as apiApp, receiveEmail } from "./index";
 import { serveMcp } from "./mcp";
-import { listMailboxes } from "./lib/email-helpers";
 import { identify, isAllowed } from "./lib/access";
 import { sameOriginOnly } from "./lib/same-origin";
 import type { Env } from "./types";
+import { canOpen, identityOf, openableMailboxes, readSettings, setIdentity } from "./lib/mailbox-access";
 
 export { MailboxDO } from "./durableObject";
 export { EmailAgent } from "./agent";
@@ -98,8 +98,10 @@ app.use("*", async (c, next) => {
 		return c.text("This Access identity may not use this path", 403);
 	}
 
-	// Authorization model note: once a teammate passes the shared Cloudflare
-	// Access policy, they can access all mailboxes in this app by design.
+	// Remember who this is (from the verified token) for per-mailbox access
+	// (lib/mailbox-access.ts): a mailbox with members opens only for them.
+	const who = identify(payload);
+	if (who.kind === "user") setIdentity(c.req.raw, who.email);
 	return next();
 });
 
@@ -121,6 +123,9 @@ app.route("/", apiApp);
 
 // Agent WebSocket routing - must be before React Router catch-all
 app.all("/agents/*", async (c) => {
+	// The agent instance is named after its mailbox: the same members rule applies.
+	const name = decodeURIComponent(c.req.path.split("/")[3] ?? "").toLowerCase();
+	if (name.includes("@") && !canOpen(c.env, await readSettings(c.env, name), identityOf(c.req.raw))) return c.text("Agent not found", 404);
 	const response = await routeAgentRequest(c.req.raw, c.env);
 	if (response) return response;
 	return c.text("Agent not found", 404);
@@ -129,7 +134,7 @@ app.all("/agents/*", async (c) => {
 // Signing in lands in your mailbox, not a list of mailboxes (?pick shows the list).
 app.get("/", async (c, next) => {
 	if (c.req.query("pick") !== undefined) return next();
-	const [first] = await listMailboxes(c.env.BUCKET);
+	const [first] = await openableMailboxes(c.env, c.req.raw);
 	if (!first) return next(); // None yet: the page creates the configured ones.
 	return c.redirect(`/mailbox/${encodeURIComponent(first.id)}/emails/inbox`, 302);
 });

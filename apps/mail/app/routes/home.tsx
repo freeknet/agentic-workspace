@@ -139,14 +139,12 @@ export default function HomeRoute() {
 		}
 	};
 
-	const isConfigured = emailAddresses.length > 0;
-	const accounts = isConfigured
-		? emailAddresses.map((addr) => ({
-				id: addr,
-				email: addr,
-				name: addr.split("@")[0] || addr,
-			}))
-		: mailboxes;
+	// Mail's own add and delete buttons only where the deployment allows it
+	// (MAILBOX_CREATION "open"); otherwise mailboxes are managed in the admin console.
+	const canManage = configData?.mailboxCreation === "open";
+	const isConfigured = !canManage;
+	// Every mailbox this person may open (the server filters by membership).
+	const accounts = mailboxes.map((m) => ({ ...m, name: m.email.split("@")[0] || m.email }));
 
 	const isLoading = !configData;
 
@@ -227,7 +225,9 @@ export default function HomeRoute() {
 							</Typography>
 							<Typography variant="body2" color="text.secondary" sx={{ maxWidth: 360, mb: 2.5 }}>
 								{isConfigured
-									? "Your email routing is configured but no mailboxes have been created yet. They will appear here automatically."
+									? configData?.adminUrl
+										? "Mailboxes are added from the admin console. Ones you're allowed to open appear here."
+										: "No mailbox is set up for you yet. Ask your administrator."
 									: "Create a mailbox to start sending and receiving emails with your domain."}
 							</Typography>
 							{!isConfigured && (

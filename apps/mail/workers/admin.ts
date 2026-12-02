@@ -7,7 +7,9 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { neuronsFor } from "../shared/ai-models";
 import { listMailboxes } from "./lib/email-helpers";
-import { createMailboxRecord, deleteMailboxData, MailboxAdminError } from "./lib/mailbox-admin";
+import { audit, createMailboxRecord, deleteMailboxData, listAudit, MailboxAdminError, policyFor } from "./lib/mailbox-admin";
+import { membersOf } from "./lib/mailbox-access";
+import { z } from "zod";
 import { MailboxSettingsSchema } from "./index";
 import type { Env } from "./types";
 
@@ -29,13 +31,24 @@ export class MailAdmin extends WorkerEntrypoint<Env> {
 		return obj ? ((await obj.json()) as Settings) : null;
 	}
 
-	/** Domains and addresses this deployment may serve, and where it lives. */
+	/** The deployment's mailbox rules (wrangler.jsonc vars), and where Mail lives. */
 	async config() {
+		const p = policyFor(this.env);
 		return {
-			domains: (this.env.DOMAINS || "").split(",").map((d) => d.trim()).filter(Boolean),
-			emailAddresses: (this.env.EMAIL_ADDRESSES ?? []) as string[],
-			url: "https://mail.example.com",
+			domains: p.domains,
+			emailAddresses: p.fixed,
+			mailboxCreation: p.mode,
+			maxMailboxes: p.max,
+			reserved: p.reserved,
+			plusAddressing: p.plusAddressing,
+			requireMembers: String((this.env as { REQUIRE_MAILBOX_MEMBERS?: string }).REQUIRE_MAILBOX_MEMBERS ?? "").toLowerCase() === "true",
+			url: (this.env as { MAIL_URL?: string }).MAIL_URL ?? "",
 		};
+	}
+
+	/** Recent admin actions, newest first. */
+	async auditLog(limit = 100) {
+		return listAudit(this.env, limit);
 	}
 
 	/** Every mailbox with its numbers: storage, today's AI and sending, unread, devices. */
@@ -68,6 +81,7 @@ export class MailAdmin extends WorkerEntrypoint<Env> {
 					autoReply: !!(settings?.autoReply as { enabled?: boolean } | undefined)?.enabled,
 					forwarding: !!(settings?.forwarding as { enabled?: boolean } | undefined)?.enabled,
 					autoDraft: !!(settings?.agent as { autoDraft?: boolean } | undefined)?.autoDraft,
+					members: membersOf(settings),
 				};
 			}),
 		);
@@ -86,9 +100,11 @@ export class MailAdmin extends WorkerEntrypoint<Env> {
 			stub.listPushDevices(),
 			stub.getFolders() as Promise<Array<{ id: string; name: string; unreadCount?: number }>>,
 		]);
+		const { access: _access, ...rest } = settings;
 		return {
 			id,
-			settings,
+			settings: rest,
+			members: membersOf(settings),
 			storage,
 			ai: { ...ai, models: ai.models.map((m) => ({ ...m, neurons: m.neurons || neuronsFor(m.model, m.input_tokens, m.output_tokens) })) },
 			aiHistory: await stub.getAiUsageHistory(14),
@@ -98,26 +114,40 @@ export class MailAdmin extends WorkerEntrypoint<Env> {
 		};
 	}
 
-	/** Replaces a mailbox's settings (validated like the web API). */
-	async updateSettings(id: string, settings: unknown) {
+	/** Replaces a mailbox's settings (validated like the web API); who may open it is kept. */
+	async updateSettings(id: string, settings: unknown, actor = "admin") {
 		const parsed = MailboxSettingsSchema.safeParse(settings);
 		if (!parsed.success) throw new Error(`[400] ${parsed.error.issues[0]?.message ?? "Invalid settings"}`);
-		if (!(await this.env.BUCKET.head(`mailboxes/${id}.json`))) throw new Error("[404] Mailbox not found");
-		await this.env.BUCKET.put(`mailboxes/${id}.json`, JSON.stringify(parsed.data));
+		const stored = await this.#settings(id);
+		if (!stored) throw new Error("[404] Mailbox not found");
+		await this.env.BUCKET.put(`mailboxes/${id}.json`, JSON.stringify(stored.access ? { ...parsed.data, access: stored.access } : parsed.data));
+		await audit(this.env, { actor, action: "mailbox.settings", target: id });
 		return parsed.data;
 	}
 
-	async createMailbox(email: string, name: string) {
+	/** Who may open the mailbox (Access sign-in emails); empty: anyone Access lets in (unless REQUIRE_MAILBOX_MEMBERS). */
+	async setMembers(id: string, members: string[], actor = "admin") {
+		const list = z.array(z.email().max(254)).max(50).safeParse(members.map((m) => m.trim().toLowerCase()).filter(Boolean));
+		if (!list.success) throw new Error("[400] Members must be email addresses");
+		const stored = await this.#settings(id);
+		if (!stored) throw new Error("[404] Mailbox not found");
+		const unique = [...new Set(list.data)];
+		await this.env.BUCKET.put(`mailboxes/${id}.json`, JSON.stringify({ ...stored, access: { members: unique } }));
+		await audit(this.env, { actor, action: "mailbox.members", target: id, detail: unique.length ? `${unique.length} member${unique.length === 1 ? "" : "s"}` : "open to everyone Access allows" });
+		return unique;
+	}
+
+	async createMailbox(email: string, name: string, actor = "admin") {
 		try {
-			return await createMailboxRecord(this.env, email, name);
+			return await createMailboxRecord(this.env, email, name, {}, { via: "admin", actor });
 		} catch (e) {
 			rethrow(e);
 		}
 	}
 
-	async deleteMailbox(id: string) {
+	async deleteMailbox(id: string, actor = "admin") {
 		try {
-			await deleteMailboxData(this.env, id);
+			await deleteMailboxData(this.env, id, actor);
 			return true;
 		} catch (e) {
 			rethrow(e);
@@ -125,8 +155,9 @@ export class MailAdmin extends WorkerEntrypoint<Env> {
 	}
 
 	/** Signs a device out of new-mail notifications. */
-	async removeDevice(id: string, endpoint: string) {
+	async removeDevice(id: string, endpoint: string, actor = "admin") {
 		await this.#stub(id).deletePushSubscription(endpoint);
+		await audit(this.env, { actor, action: "device.remove", target: id });
 		return true;
 	}
 }

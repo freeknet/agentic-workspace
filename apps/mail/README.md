@@ -72,7 +72,8 @@ npx wrangler login
 Edit these values:
 
 - `vars.DOMAINS`: your domain, e.g. `"example.com"`.
-- `vars.EMAIL_ADDRESSES`: the addresses that may have mailboxes, e.g. `["you@example.com"]`. Mail to any other address is rejected.
+- `vars.EMAIL_ADDRESSES`: addresses whose mailboxes are set up automatically, e.g. `["you@example.com"]`.
+- `vars.MAILBOX_CREATION` and the other mailbox rules: see [Mailboxes and who can open them](#mailboxes-and-who-can-open-them). The default allows only `EMAIL_ADDRESSES`.
 - `routes`: the hostname for the app, e.g. `{ "pattern": "mail.example.com", "custom_domain": true }`.
 - `vars.TEAM_DOMAIN` and `vars.POLICY_AUD`: fill these in at step 6. Neither value is secret.
 
@@ -121,7 +122,7 @@ npm run deploy
 
 In Zero Trust → Access → Applications (Zero Trust is free for up to 50 users):
 
-1. Add a **self-hosted** app on `mail.example.com` with a policy that allows **only your email address**.
+1. Add a **self-hosted** app on `mail.example.com` with a policy that allows **only your email address** (and later, the people you give mailboxes to).
    - Don't reuse a policy whose only rule is "login method: One-time PIN". Anyone can get a PIN for their own address, so that rule admits everyone.
    - Copy the app's **Application Audience (AUD) tag** into `POLICY_AUD`.
    - Set `TEAM_DOMAIN` to `https://<your-team>.cloudflareaccess.com`.
@@ -136,7 +137,7 @@ In the dashboard, open your domain → Email → Email Routing:
 
 1. Enable it, and add the MX and TXT records it lists. On a domain with no mail yet, that is 3 MX records, a DKIM TXT record and an SPF TXT record on the root domain.
 2. Under Routing rules, add a **custom address** rule: `you@example.com` → **Send to a Worker** → `agentic-inbox`.
-3. Leave the catch-all off. The Worker also rejects addresses that aren't in `EMAIL_ADDRESSES`.
+3. With `MAILBOX_CREATION` set to `fixed`, leave the catch-all off. With `admin` or `open`, point the **catch-all** at the `agentic-inbox` Worker instead, so new mailboxes receive mail without a new rule each time. Either way the Worker refuses (550) mail to any address without a mailbox.
 
 ### 8. Create your mailbox and test
 
@@ -144,6 +145,30 @@ In the dashboard, open your domain → Email → Email Routing:
 2. Send yourself a message from another account, then reply to it from the app.
 3. In the other account, "Show original" should report `dkim=pass`, `spf=pass` and `dmarc=pass`.
 4. In Sent, the badge should turn **Delivered** within a few seconds.
+
+## Mailboxes and who can open them
+
+Each mailbox is one address on `DOMAINS`. These `vars` in `wrangler.jsonc` decide which can exist, who can add them, and who can open them. They take effect on deploy, so nobody can loosen them from the app.
+
+| Var | Default | What it does |
+| --- | --- | --- |
+| `MAILBOX_CREATION` | `fixed` if `EMAIL_ADDRESSES` is set, else `admin` | `fixed`: only `EMAIL_ADDRESSES` can exist. `admin`: the [admin console](https://github.com/freeknet/agentic-admin) can add any valid address on `DOMAINS`. `open`: Mail's own New mailbox button can too, for anyone Access lets in. |
+| `EMAIL_ADDRESSES` | none | Addresses always allowed, set up automatically on first visit. Listed addresses may use reserved names. |
+| `MAX_MAILBOXES` | `10` | The most mailboxes that can exist. Each costs storage in the free-tier Durable Object and R2 allowances. |
+| `RESERVED_ADDRESSES` | `admin, administrator, hostmaster, postmaster, webmaster, root, abuse, security, ssladmin, ssl-admin, it, mailer-daemon, noreply, no-reply` | Names nobody can claim. Certificate authorities send domain-validation mail to the first five, so whoever holds them could get TLS certificates for your domain. Set `""` to allow all. |
+| `PLUS_ADDRESSING` | on | Mail to `name+anything@` arrives in `name@`. `"off"` treats it as a separate address. |
+| `REQUIRE_MAILBOX_MEMBERS` | off | `"true"`: a mailbox with no members opens for nobody, so every mailbox must name who may open it. |
+
+**Who can open a mailbox.** Cloudflare Access decides who can sign in to Mail at all. Inside Mail, each mailbox can name **members**: the Access sign-in emails allowed to open it. Set them in the admin console (Users → a user → Who can open this mailbox). A mailbox with no members opens for anyone Access lets in, unless `REQUIRE_MAILBOX_MEMBERS` is on. Members can't see or change their own member list, and mailboxes they can't open don't show up for them (the API answers 404).
+
+**Recommended for a team.** Set `MAILBOX_CREATION` to `admin` and `REQUIRE_MAILBOX_MEMBERS` to `"true"`. Allow each person in Mail's Access policy, and give each mailbox its owner as its member. Put the admin console behind an Access policy for admins only.
+
+Other safeguards:
+
+- Usernames are letters, numbers, dots, dashes and underscores, 1–64 characters, starting and ending with a letter or number.
+- Mail only deletes mailboxes from the admin console, which asks for the address to be typed back (or from Mail itself when `MAILBOX_CREATION` is `open`).
+- The admin console's changes (add, delete, settings, members, devices) go to an audit log in R2 (`audit/`) with who made them. The console shows it under Security.
+- Incoming mail for addresses outside `DOMAINS`, without a mailbox, or not allowed by these rules is refused with a 550.
 
 ## Using the MCP server
 

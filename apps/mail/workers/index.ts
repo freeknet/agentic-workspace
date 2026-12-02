@@ -27,7 +27,9 @@ import { requireMailbox, type MailboxContext } from "./lib/mailbox";
 import { sameOriginOnly } from "./lib/same-origin";
 import { mailboxAi } from "./lib/ai-meter";
 import { smartReplies, summarize } from "./lib/assist";
-import { createMailboxRecord, deleteMailboxData, MailboxAdminError } from "./lib/mailbox-admin";
+import { createMailboxRecord, deleteMailboxData, MailboxAdminError, policyFor } from "./lib/mailbox-admin";
+import { canOpen, identityOf, openableMailboxes, readSettings } from "./lib/mailbox-access";
+import { recipientMailbox } from "./lib/mailbox-policy";
 
 type AppContext = Context<MailboxContext>;
 
@@ -157,24 +159,24 @@ app.onError((err, c) => {
 // -- Config ---------------------------------------------------------
 
 app.get("/api/v1/config", (c) => {
-	const domainsRaw = c.env.DOMAINS || "";
-	const domains = domainsRaw.split(",").map((d) => d.trim()).filter(Boolean);
-	const emailAddresses = c.env.EMAIL_ADDRESSES ?? [];
-	return c.json({ domains, emailAddresses, adminUrl: c.env.ADMIN_URL || null });
+	const policy = policyFor(c.env);
+	return c.json({ domains: policy.domains, emailAddresses: policy.fixed, mailboxCreation: policy.mode, adminUrl: c.env.ADMIN_URL || null });
 });
 
 // -- Mailboxes ------------------------------------------------------
 
 
 app.get("/api/v1/mailboxes", async (c) => {
-	const allMailboxes = await listMailboxes(c.env.BUCKET);
-	return c.json(allMailboxes.map((m) => ({ ...m, name: m.id })));
+	// Only the mailboxes this person may open (lib/mailbox-access.ts).
+	const mine = await openableMailboxes(c.env, c.req.raw);
+	return c.json(mine.map((m) => ({ ...m, name: m.id })));
 });
 
 app.post("/api/v1/mailboxes", async (c) => {
 	const { name, settings, email } = CreateMailboxBody.parse(await c.req.json());
 	try {
-		return c.json(await createMailboxRecord(c.env, email, name, settings), 201);
+		const actor = identityOf(c.req.raw) ?? "owner";
+		return c.json(await createMailboxRecord(c.env, email, name, settings, { via: "web", actor }), 201);
 	} catch (e) {
 		if (e instanceof MailboxAdminError) return c.json({ error: e.message }, e.status);
 		throw e;
@@ -183,23 +185,30 @@ app.post("/api/v1/mailboxes", async (c) => {
 
 app.get("/api/v1/mailboxes/:mailboxId", async (c) => {
 	const mailboxId = c.req.param("mailboxId")!;
-	const obj = await c.env.BUCKET.get(`mailboxes/${mailboxId}.json`);
-	if (!obj) return c.json({ error: "Not found" }, 404);
-	return c.json({ id: mailboxId, name: mailboxId, email: mailboxId, settings: await obj.json() });
+	const stored = await readSettings(c.env, mailboxId);
+	if (!stored || !canOpen(c.env, stored, identityOf(c.req.raw))) return c.json({ error: "Not found" }, 404);
+	const { access: _access, ...settings } = stored;
+	return c.json({ id: mailboxId, name: mailboxId, email: mailboxId, settings });
 });
 
 app.put("/api/v1/mailboxes/:mailboxId", async (c) => {
 	const mailboxId = c.req.param("mailboxId")!;
 	const { settings } = z.object({ settings: MailboxSettingsSchema }).parse(await c.req.json());
-	const key = `mailboxes/${mailboxId}.json`;
-	if (!(await c.env.BUCKET.head(key))) return c.json({ error: "Not found" }, 404);
-	await c.env.BUCKET.put(key, JSON.stringify(settings));
+	const stored = await readSettings(c.env, mailboxId);
+	if (!stored || !canOpen(c.env, stored, identityOf(c.req.raw))) return c.json({ error: "Not found" }, 404);
+	// Who may open the mailbox is set from the admin console only: keep it.
+	const next = stored.access ? { ...settings, access: stored.access } : settings;
+	await c.env.BUCKET.put(`mailboxes/${mailboxId}.json`, JSON.stringify(next));
 	return c.json({ id: mailboxId, name: mailboxId, email: mailboxId, settings });
 });
 
 app.delete("/api/v1/mailboxes/:mailboxId", async (c) => {
+	// Deleting a whole mailbox is the admin console's job unless MAILBOX_CREATION is "open".
+	if (policyFor(c.env).mode !== "open") return c.json({ error: "Mailboxes are deleted from the admin console" }, 403);
+	const mailboxId = c.req.param("mailboxId")!;
+	if (!canOpen(c.env, await readSettings(c.env, mailboxId), identityOf(c.req.raw))) return c.json({ error: "Not found" }, 404);
 	try {
-		await deleteMailboxData(c.env, c.req.param("mailboxId")!);
+		await deleteMailboxData(c.env, mailboxId, identityOf(c.req.raw) ?? "owner");
 	} catch (e) {
 		if (e instanceof MailboxAdminError) return c.json({ error: e.message }, e.status);
 		throw e;
@@ -700,10 +709,11 @@ export interface InboundMessage {
 async function receiveEmail(message: InboundMessage, env: Env, ctx: ExecutionContext) {
 	// Route on the SMTP envelope recipient, not header To/Cc, so Cc, Bcc and
 	// list mail arrive and nothing is guessed from headers.
-	const mailboxId = message.to.trim().toLowerCase();
-	const allowed = ((env.EMAIL_ADDRESSES ?? []) as string[]).map((a) => a.toLowerCase());
-	const mailboxObj = allowed.length > 0 && !allowed.includes(mailboxId) ? null : await env.BUCKET.get(`mailboxes/${mailboxId}.json`);
-	if (!mailboxObj) {
+	// The deployment's mailbox policy maps the recipient to a mailbox: served
+	// domains only, user+tag@ to user@, and (in "fixed") listed addresses only.
+	const mailboxId = recipientMailbox(policyFor(env), message.to);
+	const mailboxObj = mailboxId ? await env.BUCKET.get(`mailboxes/${mailboxId}.json`) : null;
+	if (!mailboxId || !mailboxObj) {
 		message.setReject("550 5.1.1 No such user here");
 		return;
 	}
