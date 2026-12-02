@@ -40,6 +40,8 @@ npm run deploy:admin
 
 Deploy Mail and Drive before the console, so the entrypoints it binds exist. `npm run deploy` does all three in that order.
 
+If your Cloudflare login has more than one account, set `CLOUDFLARE_ACCOUNT_ID` first; Wrangler can't pick one when it isn't interactive.
+
 ## History
 
 This repo joins three that were developed separately; each app's folder keeps its full commit history. Mail started from Cloudflare's [agentic-inbox](https://github.com/cloudflare/agentic-inbox) example (Apache 2.0, see [LICENSE](LICENSE)).
