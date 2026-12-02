@@ -51,7 +51,7 @@ export default function Apps() {
 					icon={<MailIcon />}
 					color="#ea4335"
 					action={
-						<Button size="small" href={me?.apps.mail ?? "https://mail.example.com"} target="_blank" rel="noopener">
+						<Button size="small" href={me?.apps.mail ?? ""} target="_blank" rel="noopener">
 							Open
 						</Button>
 					}
@@ -78,7 +78,7 @@ export default function Apps() {
 					icon={<AddToDriveIcon />}
 					color="#1a73e8"
 					action={
-						<Button size="small" href={me?.apps.drive ?? "https://drive.example.com"} target="_blank" rel="noopener">
+						<Button size="small" href={me?.apps.drive ?? ""} target="_blank" rel="noopener">
 							Open
 						</Button>
 					}

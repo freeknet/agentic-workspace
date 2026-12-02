@@ -212,7 +212,7 @@ export function buildReply(ev: IcsEvent, me: { email: string; name?: string | nu
 	const cn = me.name ? `;CN="${me.name.replace(/"/g, "")}"` : "";
 	const lines = [
 		"BEGIN:VCALENDAR",
-		"PRODID:-//example.com//Mail//EN",
+		"PRODID:-//agentic-workspace//Mail//EN",
 		"VERSION:2.0",
 		"CALSCALE:GREGORIAN",
 		"METHOD:REPLY",
@@ -233,11 +233,11 @@ export function buildCopy(ev: IcsEvent, now = new Date()): string {
 	const keep = ["DTSTART", "DTEND", "DURATION", "RRULE", "LOCATION", "DESCRIPTION", "URL"].map((n) => ev.raw[n]).filter(Boolean);
 	const lines = [
 		"BEGIN:VCALENDAR",
-		"PRODID:-//example.com//Mail//EN",
+		"PRODID:-//agentic-workspace//Mail//EN",
 		"VERSION:2.0",
 		"METHOD:PUBLISH",
 		"BEGIN:VEVENT",
-		`UID:${ev.uid ?? `${stamp(now)}@example.com`}`,
+		`UID:${ev.uid ?? `${stamp(now)}-${crypto.randomUUID()}@agentic-workspace`}`,
 		`DTSTAMP:${stamp(now)}`,
 		`SUMMARY:${escapeText(ev.summary)}`,
 		...keep,

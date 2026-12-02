@@ -61,7 +61,7 @@ export default function Layout() {
 					</SidebarScroll>
 					<SidebarFooter>
 						<Typography variant="caption" color="text.secondary">
-							example.com
+							{me?.domain}
 						</Typography>
 					</SidebarFooter>
 				</SidebarFrame>

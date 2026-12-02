@@ -1,6 +1,6 @@
 # agentic-admin
 
-A Google Workspace-style admin console for the example.com apps, [Mail](../mail) and [Drive](../drive), on Cloudflare Workers.
+A Google Workspace-style admin console for [Mail](../mail) and [Drive](../drive), on Cloudflare Workers.
 
 - **Home:** users, storage, today's AI and sending, apps, domains, and anything that needs a look (sending paused, allowance nearly used, unread spam, search index behind).
 - **Users:** every mailbox with its use and what's switched on; add a user (within Mail's mailbox rules); per user: who can open the mailbox, mail settings (display name, forwarding, vacation responder, signature, AI drafts), storage and sending, AI use over two weeks, notification devices, and deleting the mailbox (type the address to confirm).
@@ -13,7 +13,7 @@ A Google Workspace-style admin console for the example.com apps, [Mail](../mail)
 
 The console has no data of its own. It calls Mail's `MailAdmin` and Drive's `DriveAdmin` RPC entrypoints over **service bindings**, which never leave Cloudflare and can't be reached from the internet. Those entrypoints are separate from the ones the apps use with each other (Mail only binds Drive's `DriveService`), so Mail can't reach admin actions.
 
-Sign-in is **Cloudflare Access** (its own Access app for `admin.example.com`, owner only). The Worker also verifies the Access token on every request and fails closed: until `POLICY_AUD` is set it answers nothing. An optional `ADMIN_EMAILS` secret (comma-separated) narrows it further.
+Sign-in is **Cloudflare Access** (its own Access app on its own hostname, such as `admin.example.com`; allow admins only). The Worker also verifies the Access token on every request and fails closed: until `POLICY_AUD` is set it answers nothing. Put `POLICY_AUD`, `TEAM_DOMAIN`, `MAIL_URL`, `DRIVE_URL` and the route in `wrangler.local.jsonc` (copy `wrangler.local.example.jsonc`; it's git-ignored). An optional `ADMIN_EMAILS` secret (comma-separated) narrows it further.
 
 The shell, theme and service worker come from `packages/shell`, shared with Mail and Drive. The RPC types come from `packages/contracts`; Mail's `MailAdmin` and Drive's `DriveAdmin` implement them, so a change that would break the console fails typecheck.
 

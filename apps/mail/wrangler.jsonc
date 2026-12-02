@@ -10,6 +10,8 @@
 		"nodejs_compat"
 	],
 	"vars": {
+		// Placeholders: put this deployment's values in wrangler.local.jsonc (git-ignored),
+		// which is merged over this file at build time. See wrangler.local.example.jsonc.
 		// Production deploys must also define POLICY_AUD and TEAM_DOMAIN.
 		// TEAM_DOMAIN may be the base Access URL or the full /cdn-cgi/access/certs URL.
 		// The worker now fails closed outside local development if Access is not configured.
@@ -24,12 +26,12 @@
 		// (default: admin@, hostmaster@, postmaster@, webmaster@ and other system names) and
 		// PLUS_ADDRESSING ("off" to disable user+tag@) are optional. REQUIRE_MAILBOX_MEMBERS "true"
 		// makes a mailbox with no members open for no one.
-		"EMAIL_ADDRESSES": ["lawrence@example.com"],
+		"EMAIL_ADDRESSES": ["you@example.com"],
 		"MAILBOX_CREATION": "admin",
 		"MAX_MAILBOXES": "10",
 		"TEAM_DOMAIN": "https://your-team.cloudflareaccess.com",
-		// Audience tag of the "agentic-inbox" Access app on mail.example.com (not a secret).
-		"POLICY_AUD": "0dc6ce644b85a17693e4bfb58708239d2fabd927b2b14eed0e35074b0aac15a1"
+		// Audience tag of Mail's Access app (not a secret). Empty: every request is refused.
+		"POLICY_AUD": ""
 	},
 	"routes": [
 		{ "pattern": "mail.example.com", "custom_domain": true }

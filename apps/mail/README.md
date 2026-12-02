@@ -73,9 +73,10 @@ cd apps/mail
 npx wrangler login
 ```
 
-### 2. Configure `wrangler.jsonc`
+### 2. Configure your deployment
 
-Edit these values:
+Copy `wrangler.local.example.jsonc` to `wrangler.local.jsonc` and fill in your values. That file is git-ignored and merged over `wrangler.jsonc` at build time, so your domain and Access settings never go into the repo. Shared defaults (mailbox rules, bindings) stay in `wrangler.jsonc`.
+
 
 - `vars.DOMAINS`: your domain, e.g. `"example.com"`.
 - `vars.EMAIL_ADDRESSES`: addresses whose mailboxes are set up automatically, e.g. `["you@example.com"]`.

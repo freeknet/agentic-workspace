@@ -30,7 +30,7 @@ Work on one app from its folder (`cd apps/mail && npm run dev`), or from the roo
 
 ## Deploy
 
-Each app's README covers its first-time setup (R2 bucket, Access app, secrets). After that:
+Each app's README covers its first-time setup (R2 bucket, Access app, secrets). Your domain, URLs and Access settings go in each app's `wrangler.local.jsonc`, copied from `wrangler.local.example.jsonc`. It's git-ignored and merged over `wrangler.jsonc` at build time, so the repo only ever holds `example.com` placeholders. After that:
 
 ```sh
 npm run deploy:mail

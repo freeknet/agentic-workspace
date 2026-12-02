@@ -2,7 +2,7 @@
 	"id": "/",
 	"name": "Mail",
 	"short_name": "Mail",
-	"description": "Your example.com mailbox: read, write and search mail, with Drive attachments.",
+	"description": "Your mailbox: read, write and search mail, with Drive attachments.",
 	"start_url": "/inbox",
 	"scope": "/",
 	"display": "standalone",

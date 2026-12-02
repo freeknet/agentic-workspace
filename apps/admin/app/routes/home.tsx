@@ -29,7 +29,7 @@ export function meta() {
 export default function Home() {
 	const { data, isPending } = useQuery({ queryKey: ["overview"], queryFn: api.overview, refetchInterval: 60_000 });
 	const { data: me } = useQuery({ queryKey: ["me"], queryFn: api.me, staleTime: Number.POSITIVE_INFINITY });
-	if (isPending || !data) return <Page title="Admin console" subtitle="Mail and Drive for example.com">{<Loading />}</Page>;
+	if (isPending || !data) return <Page title="Admin console" subtitle={me?.domain ? `Mail and Drive for ${me.domain}` : "Mail and Drive"}>{<Loading />}</Page>;
 	const mail = isError(data.mail) ? null : data.mail;
 	const drive = isError(data.drive) ? null : data.drive;
 	const boxes = mail?.mailboxes ?? [];
@@ -51,7 +51,7 @@ export default function Home() {
 	if (drive && drive.index.indexed < drive.index.files) alerts.push({ severity: "info", text: `Drive search covers ${drive.index.indexed} of ${drive.index.files} files.`, to: "/apps" });
 
 	return (
-		<Page title={`Welcome${me?.name ? `, ${me.name.split(" ")[0]}` : ""}`} subtitle="Mail and Drive for example.com">
+		<Page title={`Welcome${me?.name ? `, ${me.name.split(" ")[0]}` : ""}`} subtitle={me?.domain ? `Mail and Drive for ${me.domain}` : "Mail and Drive"}>
 			{alerts.length > 0 && (
 				<Stack spacing={1} sx={{ mb: 3 }}>
 					{alerts.map((a) => (

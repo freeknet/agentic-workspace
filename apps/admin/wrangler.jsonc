@@ -10,10 +10,12 @@
 		"nodejs_compat"
 	],
 	"vars": {
+		// Placeholders: put this deployment's values in wrangler.local.jsonc (git-ignored),
+		// which is merged over this file at build time. See wrangler.local.example.jsonc.
 		// Cloudflare Access: the team domain and the audience tag of the "agentic-admin"
 		// Access app (not secrets). Until POLICY_AUD is set the console refuses every request.
 		"TEAM_DOMAIN": "https://your-team.cloudflareaccess.com",
-		"POLICY_AUD": "c54431815f67fa170e44ad362951875919845079c4053e8d413ca1bb2e60d3d2",
+		"POLICY_AUD": "",
 		"MAIL_URL": "https://mail.example.com",
 		"DRIVE_URL": "https://drive.example.com"
 	},

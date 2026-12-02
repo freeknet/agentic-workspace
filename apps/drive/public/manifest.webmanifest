@@ -2,7 +2,7 @@
 	"id": "/",
 	"name": "Drive",
 	"short_name": "Drive",
-	"description": "Your example.com file storage: upload, organise, share and send files with Mail.",
+	"description": "Your file storage: upload, organise, share and send files with Mail.",
 	"start_url": "/",
 	"scope": "/",
 	"display": "standalone",

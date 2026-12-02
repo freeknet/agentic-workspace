@@ -2,7 +2,7 @@
 	"id": "/",
 	"name": "Admin console",
 	"short_name": "Admin",
-	"description": "Manage Mail and Drive for example.com: users, storage, AI and sending limits, share links and security.",
+	"description": "Manage Mail and Drive for your domain: users, storage, AI and sending limits, share links and security.",
 	"start_url": "/",
 	"scope": "/",
 	"display": "standalone",

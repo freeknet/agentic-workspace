@@ -95,7 +95,7 @@ export default function User() {
 					<IconButton aria-label="Back to users" component={RouterLink} to="/users">
 						<ArrowBackIcon />
 					</IconButton>
-					<Button variant="outlined" endIcon={<OpenInNewIcon />} href={me?.apps.mail ?? "https://mail.example.com"} target="_blank" rel="noopener">
+					<Button variant="outlined" endIcon={<OpenInNewIcon />} href={me?.apps.mail ?? ""} target="_blank" rel="noopener">
 						Open Mail
 					</Button>
 				</Box>

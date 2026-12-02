@@ -20,7 +20,15 @@ api.use("*", sameOriginOnly);
 const email = z.email().max(254);
 
 /** Who's signed in, and where the apps live. */
-api.get("/me", (c) => c.json({ ...c.get("identity"), teamDomain: c.env.TEAM_DOMAIN ?? null, apps: { mail: c.env.MAIL_URL, drive: c.env.DRIVE_URL } }));
+api.get("/me", (c) =>
+	c.json({
+		...c.get("identity"),
+		teamDomain: c.env.TEAM_DOMAIN ?? null,
+		// The domain the apps run on, from Mail's address (mail.example.com → example.com).
+		domain: new URL(c.env.MAIL_URL).hostname.split(".").slice(1).join("."),
+		apps: { mail: c.env.MAIL_URL, drive: c.env.DRIVE_URL },
+	}),
+);
 
 /** Home: Mail and Drive at a glance. Either side may be down; the other still shows. */
 api.get("/overview", async (c) => {

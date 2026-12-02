@@ -22,7 +22,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 	return data as T;
 }
 
-export type Me = { email: string; name: string | null; teamDomain: string | null; apps: { mail: string; drive: string } };
+export type Me = { email: string; name: string | null; teamDomain: string | null; domain: string; apps: { mail: string; drive: string } };
 export type Overview = { mail: MailOverview | { error: string }; drive: DriveOverview | { error: string } };
 
 export const api = {

@@ -1,0 +1,12 @@
+// Copy to wrangler.local.jsonc (git-ignored) and fill in your deployment.
+// Merged over wrangler.jsonc at build time: vars key by key, routes replaced.
+{
+	"vars": {
+		"PUBLIC_URL": "https://drive.example.com",
+		"MAIL_URL": "https://mail.example.com",
+		"ADMIN_URL": "https://admin.example.com",
+		"TEAM_DOMAIN": "https://your-team.cloudflareaccess.com",
+		"POLICY_AUD": "<Drive's Access application audience tag>"
+	},
+	"routes": [{ "pattern": "drive.example.com", "custom_domain": true }]
+}

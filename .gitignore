@@ -14,3 +14,5 @@ dist/
 worker-configuration.d.ts
 # Copied from packages/shell/sw.js before dev and build.
 apps/*/public/sw.js
+# Each deployment's domain, URLs and Access settings (see wrangler.local.example.jsonc).
+apps/*/wrangler.local.jsonc
