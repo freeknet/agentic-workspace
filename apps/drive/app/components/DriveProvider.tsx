@@ -8,7 +8,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { api, ApiError, contentUrl, type Item } from "~/lib/api";
 import { formatBytes } from "~/lib/format";
 import { enqueue } from "~/lib/uploads";
-import { ToastCard, ToastStack } from "~/shell/Toast";
+import { ToastCard, ToastStack } from "@agentic/shell/Toast";
 import { ContextMenu, type MenuTarget } from "./ContextMenu";
 import { ConfirmDialog, MoveDialog, NameDialog, PreviewDialog, ShareDialog } from "./dialogs";
 
@@ -87,7 +87,7 @@ import { usePrefs } from "~/lib/prefs";
 import { confirmDialog } from "~/lib/confirm";
 import { downloadFolderZip } from "~/lib/folderZip";
 import { fromFolderInput, type PathFile, uploadTree } from "~/lib/folderUpload";
-import { canShare } from "~/shell/device";
+import { canShare } from "@agentic/shell/device";
 import { editorFor, type EditorKind } from "../../shared/docs";
 
 const VIEW_KEY = "drive-view";

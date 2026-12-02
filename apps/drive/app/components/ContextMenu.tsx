@@ -16,7 +16,7 @@ import UploadFileOutlinedIcon from "@mui/icons-material/UploadFileOutlined";
 import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import type { ReactNode } from "react";
 import type { Item } from "~/lib/api";
-import { MenuEntry, PositionedMenu } from "~/shell/View";
+import { MenuEntry, PositionedMenu } from "@agentic/shell/View";
 import { useDrive } from "./DriveProvider";
 import FileCopyOutlinedIcon from "@mui/icons-material/FileCopyOutlined";
 import PaletteOutlinedIcon from "@mui/icons-material/PaletteOutlined";
@@ -26,7 +26,7 @@ import Typography from "@mui/material/Typography";
 import { FOLDER_COLORS } from "~/lib/format";
 import DriveFolderUploadOutlinedIcon from "@mui/icons-material/DriveFolderUploadOutlined";
 import ShareOutlinedIcon from "@mui/icons-material/ShareOutlined";
-import { canShare } from "~/shell/device";
+import { canShare } from "@agentic/shell/device";
 import EditNoteOutlinedIcon from "@mui/icons-material/EditNoteOutlined";
 import { editorFor } from "../../shared/docs";
 

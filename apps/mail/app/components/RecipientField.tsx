@@ -12,7 +12,7 @@ import api from "~/services/api";
 import ContactsOutlinedIcon from "@mui/icons-material/ContactsOutlined";
 import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
-import { canPickContacts, pickContacts } from "~/shell/device";
+import { canPickContacts, pickContacts } from "@agentic/shell/device";
 import GroupOutlinedIcon from "@mui/icons-material/GroupOutlined";
 
 const LOOKS_LIKE_EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;

@@ -1,5 +1,5 @@
 /** Browser client for the admin console's API. */
-import type { AuditEntry, DriveOverview, DriveShare, MailboxDetail, MailboxSettings, MailOverview } from "../../shared/types";
+import type { AuditEntry, DriveOverview, DriveShare, MailboxDetail, MailboxSettings, MailOverview } from "@agentic/contracts/admin";
 
 export class ApiError extends Error {
 	constructor(

@@ -18,8 +18,8 @@ import { useEffect, useRef, useState } from "react";
 import { fileKind, formatBytes, KIND_STYLE } from "~/lib/format";
 import { cancel, clearFinished, useUploads } from "~/lib/uploads";
 import { useDrive } from "./DriveProvider";
-import { useWakeLock } from "~/shell/device";
-import { NAV_BAR_HEIGHT } from "~/shell/NavBar";
+import { useWakeLock } from "@agentic/shell/device";
+import { NAV_BAR_HEIGHT } from "@agentic/shell/NavBar";
 
 /** Bottom-right upload tray, like Drive's. */
 export function UploadPanel() {

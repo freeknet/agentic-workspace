@@ -12,9 +12,13 @@
 		"dev": "react-router dev",
 		"typecheck": "npm run cf-typegen && react-router typegen && tsc -b && tsc -p test/tsconfig.json",
 		"test": "vitest run",
-		"lint": "biome lint"
+		"lint": "biome lint",
+		"predev": "node ../../scripts/copy-sw.mjs",
+		"prebuild": "node ../../scripts/copy-sw.mjs"
 	},
 	"dependencies": {
+		"@agentic/contracts": "*",
+		"@agentic/shell": "*",
 		"@emotion/react": "11.14.0",
 		"@emotion/styled": "11.14.1",
 		"@mui/icons-material": "9.5.0",

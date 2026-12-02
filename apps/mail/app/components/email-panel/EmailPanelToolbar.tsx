@@ -42,7 +42,7 @@ import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import Typography from "@mui/material/Typography";
 import { neighbours, useListNav } from "~/lib/listNav";
 import ShareOutlinedIcon from "@mui/icons-material/ShareOutlined";
-import { canShare } from "~/shell/device";
+import { canShare } from "@agentic/shell/device";
 import LabelOutlinedIcon from "@mui/icons-material/LabelOutlined";
 
 interface EmailPanelToolbarProps {

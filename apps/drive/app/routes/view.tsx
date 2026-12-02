@@ -37,11 +37,11 @@ import { ConfirmDialog } from "~/components/dialogs";
 import { useDrive } from "~/components/DriveProvider";
 import { ItemsView, type Mode } from "~/components/ItemsView";
 import { api, ApiError, type Item, type Listing } from "~/lib/api";
-import { ActionButton, EmptyState, SelectionBar, ViewHeader, ViewTitle } from "~/shell/View";
+import { ActionButton, EmptyState, SelectionBar, ViewHeader, ViewTitle } from "@agentic/shell/View";
 import { matchesType, SuggestedRow, type TypeFilter, TypeFilterChips } from "~/components/Suggested";
 import Skeleton from "@mui/material/Skeleton";
-import { usePullToRefresh } from "~/shell/device";
-import { PullIndicator } from "~/shell/PullIndicator";
+import { usePullToRefresh } from "@agentic/shell/device";
+import { PullIndicator } from "@agentic/shell/PullIndicator";
 
 const DRAG_TYPE = "application/x-drive-items";
 

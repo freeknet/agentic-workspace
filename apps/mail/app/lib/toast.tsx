@@ -1,4 +1,4 @@
-import { ToastCard, ToastStack } from "~/shell/Toast";
+import { ToastCard, ToastStack } from "@agentic/shell/Toast";
 import { useSyncExternalStore } from "react";
 
 export interface ToastAction {

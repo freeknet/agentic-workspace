@@ -12,7 +12,7 @@ import Typography from "@mui/material/Typography";
 import { useQuery } from "@tanstack/react-query";
 import { Card, Grid, Loading, Page } from "~/components/ui";
 import { api, isError } from "~/lib/api";
-import { signOut } from "~/shell/AccountMenu";
+import { signOut } from "@agentic/shell/AccountMenu";
 
 export function meta() {
 	return [{ title: "Security – Admin console" }];

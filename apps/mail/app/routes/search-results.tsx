@@ -19,7 +19,7 @@ import { useSearchEmails, SEARCH_PAGE_SIZE } from "~/queries/search";
 import { useUIStore } from "~/hooks/useUIStore";
 import type { Email } from "~/types";
 import { usePrefs } from "~/lib/prefs";
-import { EmptyState, ViewHeader, ViewTitle } from "~/shell/View";
+import { EmptyState, ViewHeader, ViewTitle } from "@agentic/shell/View";
 import AttachFileIcon from "@mui/icons-material/AttachFile";
 import StarBorderIcon from "@mui/icons-material/StarBorder";
 import SendOutlinedIcon from "@mui/icons-material/SendOutlined";

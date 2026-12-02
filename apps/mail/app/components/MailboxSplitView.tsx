@@ -9,7 +9,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import ComposePanel from "~/components/ComposePanel";
 import EmailPanel from "~/components/EmailPanel";
 import { DEFAULT_PREFS, usePrefs } from "~/lib/prefs";
-import { ResizeHandle } from "~/shell/Resizer";
+import { ResizeHandle } from "@agentic/shell/Resizer";
 
 /** useLayoutEffect in the browser (measure before paint), useEffect on the server. */
 const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;

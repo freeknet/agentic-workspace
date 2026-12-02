@@ -3,6 +3,8 @@
   "include": [
     ".react-router/types/**/*",
     "app/**/*",
+    "../../packages/shell/src/**/*",
+    "../../packages/contracts/src/**/*",
     "app/**/.server/**/*",
     "app/**/.client/**/*",
     "workers/**/*",

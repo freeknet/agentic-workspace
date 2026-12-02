@@ -19,8 +19,8 @@ import { useColorScheme } from "@mui/material/styles";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { useDrive } from "~/components/DriveProvider";
-import { useShellLayout } from "~/shell/layout";
-import { type Command, CommandPalette, type ShortcutGroup, ShortcutsDialog, useShortcuts } from "~/shell/Shortcuts";
+import { useShellLayout } from "@agentic/shell/layout";
+import { type Command, CommandPalette, type ShortcutGroup, ShortcutsDialog, useShortcuts } from "@agentic/shell/Shortcuts";
 import DriveFolderUploadOutlinedIcon from "@mui/icons-material/DriveFolderUploadOutlined";
 
 const GROUPS: ShortcutGroup[] = [

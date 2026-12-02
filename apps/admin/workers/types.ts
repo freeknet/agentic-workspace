@@ -1,4 +1,4 @@
-import type { DriveAdminRpc, MailAdminRpc } from "../shared/types";
+import type { DriveAdminRpc, MailAdminRpc } from "@agentic/contracts/admin";
 
 export interface Env extends Cloudflare.Env {
 	MAIL: Fetcher & MailAdminRpc;

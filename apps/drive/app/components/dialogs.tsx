@@ -36,7 +36,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, contentUrl, type Item } from "~/lib/api";
 import { fileKind, formatBytes, formatDate, KIND_STYLE, previewKind } from "~/lib/format";
-import { useSwipeNav } from "~/shell/device";
+import { useSwipeNav } from "@agentic/shell/device";
 import EditNoteOutlinedIcon from "@mui/icons-material/EditNoteOutlined";
 import { editorFor } from "../../shared/docs";
 

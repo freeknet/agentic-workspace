@@ -6,7 +6,7 @@ import InboxOutlinedIcon from "@mui/icons-material/InboxOutlined";
 import ReportGmailerrorredOutlinedIcon from "@mui/icons-material/ReportGmailerrorredOutlined";
 import SendOutlinedIcon from "@mui/icons-material/SendOutlined";
 import type { ReactNode } from "react";
-import { rainbowFor } from "~/theme";
+import { rainbowFor } from "@agentic/shell/theme";
 import StarBorderIcon from "@mui/icons-material/StarBorder";
 import SnoozeIcon from "@mui/icons-material/SnoozeOutlined";
 import ScheduleSendOutlinedIcon from "@mui/icons-material/ScheduleSendOutlined";

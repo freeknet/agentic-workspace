@@ -25,13 +25,13 @@ import { ApiError } from "~/services/api";
 import { ConfirmHost } from "~/lib/confirm";
 import { Toaster } from "~/lib/toast";
 import PreferencesApplier from "~/components/PreferencesApplier";
-import { theme } from "~/theme";
-import { PwaHead, PwaSupport } from "~/shell/pwa";
-import { TopProgress } from "~/shell/Toast";
+import { theme } from "@agentic/shell/theme";
+import { PwaHead, PwaSupport } from "@agentic/shell/pwa";
+import { TopProgress } from "@agentic/shell/Toast";
 import "./index.css";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { BUSTER, clearOfflineData, PERSIST_MAX_AGE, persister, shouldSave, startOffline, usePendingChanges } from "~/lib/offline";
-import { onSignOut } from "~/shell/AccountMenu";
+import { onSignOut } from "@agentic/shell/AccountMenu";
 
 function makeQueryClient() {
 	return new QueryClient({

@@ -39,7 +39,7 @@ import { useUIStore } from "~/hooks/useUIStore";
 import { confirmDialog } from "~/lib/confirm";
 import { useToast } from "~/lib/toast";
 import api from "~/services/api";
-import { ActionButton, EmptyState, SelectionBar, ViewHeader, ViewTitle } from "~/shell/View";
+import { ActionButton, EmptyState, SelectionBar, ViewHeader, ViewTitle } from "@agentic/shell/View";
 import type { Contact, ContactGroup, ContactPatch } from "~/types";
 import { buildVCards, parseVCards } from "shared/vcard";
 

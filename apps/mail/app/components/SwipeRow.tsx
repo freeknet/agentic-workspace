@@ -1,6 +1,6 @@
 import Box from "@mui/material/Box";
 import { type ReactNode, useRef, useState } from "react";
-import { haptic } from "~/shell/device";
+import { haptic } from "@agentic/shell/device";
 
 /** How far (share of the row's width) a swipe must go to count. */
 const THRESHOLD = 0.35;

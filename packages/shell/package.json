@@ -1,0 +1,28 @@
+{
+	"name": "@agentic/shell",
+	"private": true,
+	"version": "0.0.0",
+	"type": "module",
+	"description": "The app shell, theme and service worker shared by Mail, Drive and the admin console.",
+	"exports": {
+		"./AccountMenu": "./src/AccountMenu.tsx",
+		"./AppHeader": "./src/AppHeader.tsx",
+		"./AppsMenu": "./src/AppsMenu.tsx",
+		"./NavBar": "./src/NavBar.tsx",
+		"./PullIndicator": "./src/PullIndicator.tsx",
+		"./Resizer": "./src/Resizer.tsx",
+		"./SearchSuggestions": "./src/SearchSuggestions.tsx",
+		"./Shortcuts": "./src/Shortcuts.tsx",
+		"./Sidebar": "./src/Sidebar.tsx",
+		"./Toast": "./src/Toast.tsx",
+		"./View": "./src/View.tsx",
+		"./device": "./src/device.ts",
+		"./layout": "./src/layout.ts",
+		"./pwa": "./src/pwa.tsx",
+		"./theme": "./src/theme.ts",
+		"./sw.js": "./sw.js"
+	},
+	"scripts": {
+		"lint": "biome lint"
+	}
+}

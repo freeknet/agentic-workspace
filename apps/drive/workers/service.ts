@@ -8,6 +8,7 @@ import { FREE_STORAGE_BYTES } from "../shared/limits";
 import type { Item } from "./drive-do";
 import { abortUpload, beginUpload, completeUpload, indexBatch, putFile, uploadPart, type BeginUpload } from "./files";
 import { shareExpiry, shareUrl } from "./api";
+import type { DriveAdminRpc } from "@agentic/contracts/admin";
 import { driveStub, type Env } from "./types";
 
 export type DriveItem = Pick<Item, "id" | "parent_id" | "kind" | "name" | "size" | "mime" | "created_at" | "updated_at">;
@@ -73,7 +74,7 @@ export class DriveService extends WorkerEntrypoint<Env> {
  * RPC entrypoint for the admin console (agentic-admin). Separate from
  * DriveService so Mail's binding can't reach admin actions.
  */
-export class DriveAdmin extends WorkerEntrypoint<Env> {
+export class DriveAdmin extends WorkerEntrypoint<Env> implements DriveAdminRpc {
 	async overview() {
 		const drive = driveStub(this.env);
 		const [stats, shares, index, trash] = await Promise.all([drive.stats(), drive.listAllShares(), drive.indexStatus(), drive.listTrash()]);

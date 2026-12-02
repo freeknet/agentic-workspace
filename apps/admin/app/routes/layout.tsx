@@ -11,11 +11,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import { api } from "~/lib/api";
-import { AccountMenu } from "~/shell/AccountMenu";
-import { AppHeader } from "~/shell/AppHeader";
-import { toggleSidebar } from "~/shell/layout";
-import { NAV_BAR_HEIGHT, NavBar } from "~/shell/NavBar";
-import { SidebarFooter, SidebarFrame, SidebarItem, SidebarScroll } from "~/shell/Sidebar";
+import { AccountMenu } from "@agentic/shell/AccountMenu";
+import { AppHeader } from "@agentic/shell/AppHeader";
+import { toggleSidebar } from "@agentic/shell/layout";
+import { NAV_BAR_HEIGHT, NavBar } from "@agentic/shell/NavBar";
+import { SidebarFooter, SidebarFrame, SidebarItem, SidebarScroll } from "@agentic/shell/Sidebar";
 
 export function meta() {
 	return [{ title: "Admin console" }];

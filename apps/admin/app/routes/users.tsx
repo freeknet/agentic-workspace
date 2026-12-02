@@ -17,7 +17,7 @@ import { useNavigate } from "react-router";
 import { Loading, Page } from "~/components/ui";
 import { api, ApiError, isError } from "~/lib/api";
 import { formatBytes } from "~/lib/format";
-import type { MailConfig } from "../../shared/types";
+import type { MailConfig } from "@agentic/contracts/admin";
 
 export function meta() {
 	return [{ title: "Users – Admin console" }];

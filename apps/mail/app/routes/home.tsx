@@ -31,8 +31,8 @@ import { useCreateMailbox, useDeleteMailbox, useMailboxes } from "~/queries/mail
 import { queryKeys } from "~/queries/keys";
 import { useToast } from "~/lib/toast";
 import { useDrive } from "~/queries/drive";
-import { AppHeader } from "~/shell/AppHeader";
-import { AccountMenu } from "~/shell/AccountMenu";
+import { AppHeader } from "@agentic/shell/AppHeader";
+import { AccountMenu } from "@agentic/shell/AccountMenu";
 
 export function meta() {
 	return [{ title: "Agentic Inbox" }];

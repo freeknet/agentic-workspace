@@ -56,11 +56,17 @@ The steps use `example.com` and `you@example.com`; replace them with your own.
 ### 1. Clone and install
 
 ```bash
-git clone https://github.com/freeknet/agentic-inbox && cd agentic-inbox
+git clone https://github.com/freeknet/agentic-workspace && cd agentic-workspace
 ```
 
 ```bash
 npm ci
+```
+
+That installs every app. Run the commands below from `apps/mail`:
+
+```bash
+cd apps/mail
 ```
 
 ```bash
@@ -152,7 +158,7 @@ Each mailbox is one address on `DOMAINS`. These `vars` in `wrangler.jsonc` decid
 
 | Var | Default | What it does |
 | --- | --- | --- |
-| `MAILBOX_CREATION` | `fixed` if `EMAIL_ADDRESSES` is set, else `admin` | `fixed`: only `EMAIL_ADDRESSES` can exist. `admin`: the [admin console](https://github.com/freeknet/agentic-admin) can add any valid address on `DOMAINS`. `open`: Mail's own New mailbox button can too, for anyone Access lets in. |
+| `MAILBOX_CREATION` | `fixed` if `EMAIL_ADDRESSES` is set, else `admin` | `fixed`: only `EMAIL_ADDRESSES` can exist. `admin`: the [admin console](../admin) can add any valid address on `DOMAINS`. `open`: Mail's own New mailbox button can too, for anyone Access lets in. |
 | `EMAIL_ADDRESSES` | none | Addresses always allowed, set up automatically on first visit. Listed addresses may use reserved names. |
 | `MAX_MAILBOXES` | `10` | The most mailboxes that can exist. Each costs storage in the free-tier Durable Object and R2 allowances. |
 | `RESERVED_ADDRESSES` | `admin, administrator, hostmaster, postmaster, webmaster, root, abuse, security, ssladmin, ssl-admin, it, mailer-daemon, noreply, no-reply` | Names nobody can claim. Certificate authorities send domain-validation mail to the first five, so whoever holds them could get TLS certificates for your domain. Set `""` to allow all. |

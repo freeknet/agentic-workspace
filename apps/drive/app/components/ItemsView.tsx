@@ -22,9 +22,9 @@ import { usePrefs } from "~/lib/prefs";
 import { fileKind, formatBytes, formatDate, KIND_STYLE } from "~/lib/format";
 import { useDrive } from "./DriveProvider";
 import { Thumbnail } from "~/components/Thumbnail";
-import { rainbowFor } from "~/theme";
-import { overlayOpen } from "~/shell/Shortcuts";
-import { haptic, lastPointerType } from "~/shell/device";
+import { rainbowFor } from "@agentic/shell/theme";
+import { overlayOpen } from "@agentic/shell/Shortcuts";
+import { haptic, lastPointerType } from "@agentic/shell/device";
 
 /** Search: words from inside the file, the matches in bold (marked \u0001 … \u0002 by the server). */
 function Snippet({ text }: { text: string }) {

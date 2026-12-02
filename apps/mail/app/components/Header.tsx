@@ -8,12 +8,12 @@ import { useLocation, useNavigate, useParams, useSearchParams } from "react-rout
 import { useUIStore } from "~/hooks/useUIStore";
 import { useDrive } from "~/queries/drive";
 import { queryKeys } from "~/queries/keys";
-import { AppHeader } from "~/shell/AppHeader";
-import { toggleSidebar as toggleShellSidebar } from "~/shell/layout";
+import { AppHeader } from "@agentic/shell/AppHeader";
+import { toggleSidebar as toggleShellSidebar } from "@agentic/shell/layout";
 import SwapHorizIcon from "@mui/icons-material/SwapHoriz";
 import Button from "@mui/material/Button";
-import { AccountMenu } from "~/shell/AccountMenu";
-import { useRecentSearches } from "~/shell/SearchSuggestions";
+import { AccountMenu } from "@agentic/shell/AccountMenu";
+import { useRecentSearches } from "@agentic/shell/SearchSuggestions";
 import MarkEmailUnreadOutlinedIcon from "@mui/icons-material/MarkEmailUnreadOutlined";
 import StarBorderIcon from "@mui/icons-material/StarBorder";
 import AttachFileIcon from "@mui/icons-material/AttachFile";

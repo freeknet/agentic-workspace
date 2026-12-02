@@ -28,9 +28,13 @@
 		"preview": "npm run build && vite preview",
 		"typecheck": "npm run cf-typegen && react-router typegen && tsc -b && tsc -p test/tsconfig.json",
 		"test": "vitest run",
-		"lint": "biome lint"
+		"lint": "biome lint",
+		"predev": "node ../../scripts/copy-sw.mjs",
+		"prebuild": "node ../../scripts/copy-sw.mjs"
 	},
 	"dependencies": {
+		"@agentic/contracts": "*",
+		"@agentic/shell": "*",
 		"@ai-sdk/provider": "4.0.35",
 		"@ai-sdk/react": "4.0.166",
 		"@cloudflare/ai-chat": "0.12.2",

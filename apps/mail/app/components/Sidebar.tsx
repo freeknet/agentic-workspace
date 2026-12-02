@@ -29,7 +29,7 @@ import { useCreateFolder, useFolders } from "~/queries/folders";
 import { useMailbox } from "~/queries/mailboxes";
 import { useUIStore } from "~/hooks/useUIStore";
 import { useToast } from "~/lib/toast";
-import { SidebarFooter, SidebarFrame, SidebarItem, SidebarPrimaryButton, SidebarScroll, SidebarSection } from "~/shell/Sidebar";
+import { SidebarFooter, SidebarFrame, SidebarItem, SidebarPrimaryButton, SidebarScroll, SidebarSection } from "@agentic/shell/Sidebar";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import { folderColor } from "~/lib/folders";
 import ReportGmailerrorredOutlinedIcon from "@mui/icons-material/ReportGmailerrorredOutlined";

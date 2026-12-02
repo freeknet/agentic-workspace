@@ -24,7 +24,7 @@ import FolderOpenOutlinedIcon from "@mui/icons-material/FolderOpenOutlined";
 import EditCalendarOutlinedIcon from "@mui/icons-material/EditCalendarOutlined";
 import EventAvailableOutlinedIcon from "@mui/icons-material/EventAvailableOutlined";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlineOutlined";
-import { rainbowFor } from "~/theme";
+import { rainbowFor } from "@agentic/shell/theme";
 
 /** One detail: a small coloured icon tile, then the label over the value. */
 function Row({ label, value, icon, color }: { label: string; value: React.ReactNode; icon: React.ReactNode; color: string }) {

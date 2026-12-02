@@ -12,9 +12,9 @@ import { isRouteErrorResponse, Links, Meta, Outlet, Scripts, ScrollRestoration }
 import { ApiError } from "~/lib/api";
 import { ConfirmHost } from "~/lib/confirm";
 import PreferencesApplier from "~/components/PreferencesApplier";
-import { theme } from "~/theme";
-import { PwaHead, PwaSupport } from "~/shell/pwa";
-import { TopProgress } from "~/shell/Toast";
+import { theme } from "@agentic/shell/theme";
+import { PwaHead, PwaSupport } from "@agentic/shell/pwa";
+import { TopProgress } from "@agentic/shell/Toast";
 
 function makeQueryClient() {
 	return new QueryClient({

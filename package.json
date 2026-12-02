@@ -1,0 +1,21 @@
+{
+	"name": "agentic-workspace",
+	"private": true,
+	"license": "Apache-2.0",
+	"type": "module",
+	"description": "Mail, Drive and an admin console on Cloudflare Workers, behind Cloudflare Access.",
+	"workspaces": ["packages/*", "apps/*"],
+	"scripts": {
+		"typecheck": "npm run typecheck --workspaces --if-present",
+		"lint": "npm run lint --workspaces --if-present",
+		"test": "npm test --workspaces --if-present",
+		"build": "npm run build --workspaces --if-present",
+		"deploy:mail": "npm run deploy -w apps/mail",
+		"deploy:drive": "npm run deploy -w apps/drive",
+		"deploy:admin": "npm run deploy -w apps/admin",
+		"deploy": "npm run deploy:mail && npm run deploy:drive && npm run deploy:admin"
+	},
+	"engines": {
+		"node": ">=22.22"
+	}
+}

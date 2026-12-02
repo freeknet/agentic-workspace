@@ -1,7 +1,7 @@
 # Agentic Drive
 
 A single-owner file drive on Cloudflare's free tiers, made to sit next to
-[agentic-inbox](../agentic-inbox). Files live in R2, folders and share links
+[Mail](../mail). Files live in R2, folders and share links
 in a Durable Object's SQLite database, and the whole app is behind Cloudflare
 Access. The inbox talks to it over a Worker service binding, so it can save
 attachments to Drive and send big files as links.
@@ -60,7 +60,7 @@ inside Cloudflare and can't be called from the internet.
 
 ## Setup
 
-1. `npm install`
+1. `npm ci` at the repo root, then run the rest from `apps/drive`
 2. Create the bucket: `npx wrangler r2 bucket create agentic-drive`
 3. Zero Trust → Access → Applications:
    - a self-hosted app for `drive.<your domain>` with an allow policy for your

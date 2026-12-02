@@ -27,7 +27,7 @@ import { plainTextToHtml } from "~/lib/plainText";
 import { useToast } from "~/lib/toast";
 import { stripHtml } from "~/lib/utils";
 import { useMailbox, useUpdateMailbox } from "~/queries/mailboxes";
-import { rainbowFor } from "~/theme";
+import { rainbowFor } from "@agentic/shell/theme";
 import type { MailTemplate } from "~/types";
 
 /** The mailbox's templates and a way to save the whole list. */

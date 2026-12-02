@@ -5,7 +5,7 @@ import { useMatches, useNavigate, useSearchParams } from "react-router";
 import { useUIStore } from "~/hooks/useUIStore";
 import { type ComposePrefill, parseMailto, prefillFromShare } from "~/lib/mailto";
 import { useMailboxes } from "~/queries/mailboxes";
-import { takeShare } from "~/shell/pwa";
+import { takeShare } from "@agentic/shell/pwa";
 
 /**
  * Entry points for the installed app, which don't know the mailbox id:

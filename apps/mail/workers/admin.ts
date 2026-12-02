@@ -11,6 +11,7 @@ import { audit, createMailboxRecord, deleteMailboxData, listAudit, MailboxAdminE
 import { membersOf } from "./lib/mailbox-access";
 import { z } from "zod";
 import { MailboxSettingsSchema } from "./index";
+import type { MailAdminRpc } from "@agentic/contracts/admin";
 import type { Env } from "./types";
 
 type Settings = Record<string, unknown>;
@@ -21,7 +22,7 @@ function rethrow(e: unknown): never {
 	throw e;
 }
 
-export class MailAdmin extends WorkerEntrypoint<Env> {
+export class MailAdmin extends WorkerEntrypoint<Env> implements MailAdminRpc {
 	#stub(id: string) {
 		return this.env.MAILBOX.get(this.env.MAILBOX.idFromName(id));
 	}

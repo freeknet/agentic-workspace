@@ -25,7 +25,7 @@ import { Link as RouterLink, useNavigate, useParams } from "react-router";
 import { Card, DailyBars, Grid, Loading, Meter, Page, Stat } from "~/components/ui";
 import { api, ApiError, isError } from "~/lib/api";
 import { formatBytes, formatDate } from "~/lib/format";
-import type { MailboxSettings } from "../../shared/types";
+import type { MailboxSettings } from "@agentic/contracts/admin";
 
 export function meta() {
 	return [{ title: "User – Admin console" }];
