@@ -17,7 +17,7 @@
 //   opens or focuses the app on click.
 // Registered by PwaSupport (app/shell/pwa.tsx) as /sw.js?name=…&share=….
 
-const VERSION = 1;
+const VERSION = 2;
 const ASSET_CACHE = `assets-v${VERSION}`;
 const SHARE_CACHE = "share-target";
 const FONT_CACHE = "fonts-v1";
@@ -35,12 +35,31 @@ self.addEventListener("install", (event) => {
 	// (the "new version" prompt), so an open page never runs mixed versions.
 	// The offline page shows the app icon, so keep it (best effort).
 	event.waitUntil(
-		caches
-			.open(ASSET_CACHE)
-			.then((cache) => cache.add("/icons/icon-192.png"))
-			.catch(() => {}),
+		Promise.all([
+			caches
+				.open(ASSET_CACHE)
+				.then((cache) => cache.add("/icons/icon-192.png"))
+				.catch(() => {}),
+			dropNonFiles(),
+		]),
 	);
 });
+
+/**
+ * Removes pages cached in place of built files by older versions. Runs at
+ * install, while the old version still serves the open page, because a page
+ * that can't start never shows the "new version" prompt.
+ */
+async function dropNonFiles() {
+	for (const key of await caches.keys()) {
+		if (!key.startsWith("assets-v")) continue;
+		const cache = await caches.open(key);
+		for (const req of await cache.keys()) {
+			const res = await cache.match(req);
+			if (res && (res.headers.get("content-type") || "").includes("text/html")) await cache.delete(req);
+		}
+	}
+}
 
 self.addEventListener("message", (event) => {
 	if (event.data?.type === "SKIP_WAITING") self.skipWaiting();
@@ -53,7 +72,7 @@ self.addEventListener("message", (event) => {
 					if (typeof u !== "string" || !u.startsWith("/assets/") || (await cache.match(u))) continue;
 					try {
 						const res = await fetch(u, { credentials: "same-origin" });
-						if (res.ok && res.type === "basic") await cache.put(u, res);
+						if (isFile(res)) await cache.put(u, res);
 					} catch {
 						return; // Offline or signed out: next visit tries again.
 					}
@@ -130,11 +149,21 @@ async function cacheFirst(request, name = ASSET_CACHE) {
 	if (hit) return hit;
 	const response = await fetch(request);
 	// Only keep real files: an Access sign-in redirect or an error must not stick.
-	if (response.ok && (response.type === "basic" || response.type === "cors")) {
+	if (isFile(response)) {
 		await cache.put(request, response.clone());
 		trim(cache);
 	}
 	return response;
+}
+
+/**
+ * A real built file: not an error, not a redirect (Access sign-in) and not an
+ * HTML page served in its place. A page cached under a script's URL would
+ * stop the app from starting until the cache is cleared.
+ */
+function isFile(response) {
+	if (!response.ok || response.redirected || (response.type !== "basic" && response.type !== "cors")) return false;
+	return !(response.headers.get("content-type") || "").includes("text/html");
 }
 
 async function trim(cache) {
