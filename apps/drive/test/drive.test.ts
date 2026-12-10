@@ -6,6 +6,7 @@ import type { Env } from "../workers/types";
 const E = env as unknown as Env;
 const BASE = "https://drive.example.com";
 
+/** `headers` may include `x-test-owner` to act as a particular person (see test/worker-entry.ts). */
 async function call<T = any>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
 	const init: RequestInit = { method, headers: { ...headers } };
 	if (body instanceof Uint8Array || typeof body === "string") {
@@ -21,15 +22,15 @@ async function call<T = any>(method: string, path: string, body?: unknown, heade
 	return { status: res.status, data: data as T, headers: res.headers };
 }
 
-/** Upload a small file (one part) through the public API. */
-async function upload(name: string, content: string, parentId: string | null = null, mime = "text/plain") {
+/** Upload a small file (one part) through the public API, optionally as a given owner (x-test-owner). */
+async function upload(name: string, content: string, parentId: string | null = null, mime = "text/plain", headers: Record<string, string> = {}) {
 	const bytes = new TextEncoder().encode(content);
-	const begin = await call("POST", "/api/uploads", { parentId, name, size: bytes.byteLength, mime });
+	const begin = await call("POST", "/api/uploads", { parentId, name, size: bytes.byteLength, mime }, headers);
 	expect(begin.status).toBe(201);
 	if (begin.data.file) return begin.data.file;
-	const part = await call("PUT", `/api/uploads/${begin.data.uploadId}/parts/1`, bytes);
+	const part = await call("PUT", `/api/uploads/${begin.data.uploadId}/parts/1`, bytes, headers);
 	expect(part.status).toBe(200);
-	const done = await call("POST", `/api/uploads/${begin.data.uploadId}/complete`, { parts: [part.data] });
+	const done = await call("POST", `/api/uploads/${begin.data.uploadId}/complete`, { parts: [part.data] }, headers);
 	expect(done.status).toBe(201);
 	return done.data;
 }
@@ -219,29 +220,33 @@ describe("config", () => {
 
 describe("service binding (used by agentic-inbox)", () => {
 	const svc = () => new DriveService(createExecutionContext(), E);
+	// Mail passes the signed-in person's email; the web API acts as the same
+	// person via x-test-owner so the files show up in both.
+	const OWNER = "svc-user@test";
+	const as = { "x-test-owner": OWNER };
 
 	it("saves a stream into a folder path and makes a share link", async () => {
 		const bytes = new TextEncoder().encode("attachment bytes");
-		const item = await svc().saveFile({ name: "invoice.pdf", size: bytes.byteLength, mime: "application/pdf", body: new Response(bytes).body!, folder: ["From email"], source: "email" });
+		const item = await svc().saveFile(OWNER, { name: "invoice.pdf", size: bytes.byteLength, mime: "application/pdf", body: new Response(bytes).body!, folder: ["From email"], source: "email" });
 		expect(item).toMatchObject({ name: "invoice.pdf", size: 16 });
-		const again = await svc().saveFile({ name: "two.txt", size: 1, body: new Response("x").body!, folder: ["From email"] });
+		const again = await svc().saveFile(OWNER, { name: "two.txt", size: 1, body: new Response("x").body!, folder: ["From email"] });
 		expect(again.parent_id).toBe(item.parent_id);
-		const root = (await call("GET", "/api/files")).data.items;
+		const root = (await call("GET", "/api/files", undefined, as)).data.items;
 		expect(root.map((i: any) => i.name)).toEqual(["From email"]);
 
-		const link = await svc().createShareLink(item.id, 3);
+		const link = await svc().createShareLink(OWNER, item.id, 3);
 		expect(link.url).toMatch(/^https:\/\/drive\.example\.com\/s\/[A-Za-z0-9_-]+$/);
 		expect((await call("GET", new URL(link.url).pathname + "/download")).data).toBe("attachment bytes");
 	});
 
 	it("runs a multipart upload end to end", async () => {
 		const bytes = new TextEncoder().encode("large file stand-in");
-		const begin = await svc().beginUpload({ name: "video.mp4", size: bytes.byteLength, mime: "video/mp4", folder: ["Shared from email"] });
+		const begin = await svc().beginUpload(OWNER, { name: "video.mp4", size: bytes.byteLength, mime: "video/mp4", folder: ["Shared from email"] });
 		if (!("uploadId" in begin)) throw new Error("expected a multipart upload");
-		const part = await svc().uploadPart(begin.uploadId, 1, new Response(bytes).body!, bytes.byteLength);
-		const file = await svc().completeUpload(begin.uploadId, [part], "email");
+		const part = await svc().uploadPart(OWNER, begin.uploadId, 1, new Response(bytes).body!, bytes.byteLength);
+		const file = await svc().completeUpload(OWNER, begin.uploadId, [part], "email");
 		expect(file).toMatchObject({ name: "video.mp4", mime: "video/mp4", size: bytes.byteLength });
-		expect((await svc().info()).files).toBe(1);
+		expect((await svc().info(OWNER)).files).toBe(1);
 	});
 });
 
@@ -372,4 +377,77 @@ describe("hardening", () => {
 	// The frame-ancestors / X-Frame-Options guard is added in workers/app.ts,
 	// which the API-level test harness (test/worker-entry.ts) bypasses, so it
 	// isn't exercised here.
+});
+
+describe("owner isolation", () => {
+	const alice = { "x-test-owner": "alice@test" };
+	const bob = { "x-test-owner": "bob@test" };
+
+	it("keeps each person's listing, search, recent and stats to their own files", async () => {
+		await call("POST", "/api/folders", { parentId: null, name: "Alice folder" }, alice);
+		await upload("a-note.txt", "secret alpha", null, "text/plain", alice);
+		await upload("bob.txt", "bravo", null, "text/plain", bob);
+
+		const aliceRoot = (await call("GET", "/api/files", undefined, alice)).data.items.map((i: any) => i.name);
+		expect(aliceRoot).toEqual(["Alice folder", "a-note.txt"]);
+		const bobRoot = (await call("GET", "/api/files", undefined, bob)).data.items.map((i: any) => i.name);
+		expect(bobRoot).toEqual(["bob.txt"]);
+
+		// Bob's search and recent never surface Alice's files.
+		expect((await call("GET", "/api/search?q=note", undefined, bob)).data.items).toEqual([]);
+		expect((await call("GET", "/api/recent", undefined, bob)).data.items.map((i: any) => i.name)).toEqual(["bob.txt"]);
+		// Per-person storage: Bob's usage is only his own file.
+		expect((await call("GET", "/api/stats", undefined, bob)).data).toMatchObject({ files: 1, bytes: 5 });
+	});
+
+	it("won't let one person read, change, trash, copy or share another's file", async () => {
+		const aliceFile = await upload("private.txt", "classified", null, "text/plain", alice);
+		const id = aliceFile.id;
+
+		// Reads
+		expect((await call("GET", `/api/files/${id}`, undefined, bob)).status).toBe(404);
+		expect((await call("GET", `/api/files/${id}/content`, undefined, bob)).status).toBe(404);
+		expect((await call("GET", `/api/files/${id}/versions`, undefined, bob)).status).toBe(404);
+		// Writes
+		expect((await call("PATCH", `/api/files/${id}`, { name: "hijacked" }, bob)).status).toBe(404);
+		expect((await call("PATCH", `/api/files/${id}`, { starred: true }, bob)).status).toBe(404);
+		expect((await call("DELETE", `/api/files/${id}`, undefined, bob)).status).toBe(404);
+		expect((await call("POST", `/api/files/${id}/copy`, undefined, bob)).status).toBe(404);
+		expect((await call("POST", `/api/files/${id}/shares`, {}, bob)).status).toBe(404);
+		expect((await call("GET", `/api/files/${id}/shares`, undefined, bob)).status).toBe(404);
+
+		// Alice's file is untouched and still only hers.
+		expect((await call("GET", `/api/files/${id}`, undefined, alice)).data).toMatchObject({ name: "private.txt" });
+	});
+
+	it("won't let one person move their file under another's folder", async () => {
+		const bobFolder = (await call("POST", "/api/folders", { parentId: null, name: "Bob only" }, bob)).data;
+		const aliceFile = await upload("mine.txt", "x", null, "text/plain", alice);
+		// Alice can't target Bob's folder as a parent (she can't see it → 404).
+		expect((await call("PATCH", `/api/files/${aliceFile.id}`, { parentId: bobFolder.id }, alice)).status).toBe(404);
+	});
+
+	it("won't let one person revoke another's share link, but the public link still works", async () => {
+		const aliceFile = await upload("shared.txt", "open to all", null, "text/plain", alice);
+		const s = (await call("POST", `/api/files/${aliceFile.id}/shares`, {}, alice)).data;
+		// A share link is public: anyone with the token downloads it, no owner needed.
+		expect((await call("GET", `/s/${s.token}/download`)).status).toBe(200);
+		// Bob can't revoke it.
+		expect((await call("DELETE", `/api/shares/${s.token}`, undefined, bob)).status).toBe(404);
+		expect((await call("GET", `/s/${s.token}/download`)).status).toBe(200);
+		// Alice can.
+		expect((await call("DELETE", `/api/shares/${s.token}`, undefined, alice)).status).toBe(204);
+		expect((await call("GET", `/s/${s.token}/download`)).status).toBe(404);
+	});
+
+	it("scopes the Mail service binding to the owner it's told", async () => {
+		const svc = new DriveService(createExecutionContext(), E);
+		await svc.saveFile("alice@test", { name: "a.pdf", size: 1, body: new Response("a").body!, folder: ["From email"] });
+		await svc.saveFile("bob@test", { name: "b.pdf", size: 1, body: new Response("b").body!, folder: ["From email"] });
+		expect((await svc.info("alice@test")).files).toBe(1);
+		expect((await svc.list("bob@test", null)).items.map((i) => i.name)).toEqual(["From email"]);
+		// Alice's service view never contains Bob's file.
+		const aliceNames = (await svc.search("alice@test", "b.pdf")).map((i) => i.name);
+		expect(aliceNames).toEqual([]);
+	});
 });

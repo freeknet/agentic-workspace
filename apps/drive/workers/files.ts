@@ -3,6 +3,10 @@
  *
  * Everything here streams; no file is ever held in memory. A part is piped
  * through a FixedLengthStream because R2 needs to know a body's length.
+ *
+ * Every helper takes the caller's `owner` (an Access email) and passes it to
+ * the Durable Object, so uploads, copies, edits and quota checks only ever see
+ * that one account's files.
  */
 import { FREE_STORAGE_BYTES, MAX_FILE_BYTES, MAX_PARTS, PART_SIZE, partCount, partLength } from "../shared/limits";
 import { DriveError, type Item } from "./drive-do";
@@ -28,25 +32,25 @@ function cleanMime(mime?: string): string {
 	return /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/.test(m) ? m : "application/octet-stream";
 }
 
-export async function beginUpload(env: Env, b: BeginUpload): Promise<BeginResult> {
+export async function beginUpload(env: Env, b: BeginUpload, owner: string): Promise<BeginResult> {
 	if (!Number.isSafeInteger(b.size) || b.size < 0) throw new DriveError("Invalid size");
 	if (b.size > MAX_FILE_BYTES) throw new DriveError(`Files can be up to ${MAX_FILE_BYTES / 1024 ** 3} GB`, 413);
 	const drive = driveStub(env);
 	// Enforce the storage cap before starting the upload (copy and the editor
 	// already do; direct uploads must too, or the drive can be grown without
-	// limit). Best-effort against concurrent uploads, like the other checks.
-	const stats = await drive.stats();
+	// limit). Per-owner, best-effort against concurrent uploads like the others.
+	const stats = await drive.stats(owner);
 	if (stats.bytes + b.size > FREE_STORAGE_BYTES) throw new DriveError("Not enough storage left", 413);
 	const mime = cleanMime(b.mime);
 	const id = crypto.randomUUID();
 	const key = fileKey(id);
 	if (b.size === 0) {
 		await env.BUCKET.put(key, new Uint8Array(0), { httpMetadata: { contentType: mime } });
-		return { file: await drive.addFile({ parentId: b.parentId, name: b.name, size: 0, mime, key, source: b.source }) };
+		return { file: await drive.addFile({ parentId: b.parentId, name: b.name, size: 0, mime, key, source: b.source }, owner) };
 	}
 	const mpu = await env.BUCKET.createMultipartUpload(key, { httpMetadata: { contentType: mime } });
 	try {
-		await drive.recordUpload({ id, parent_id: b.parentId, name: b.name, size: b.size, mime, r2_key: key, mpu_id: mpu.uploadId });
+		await drive.recordUpload({ id, parent_id: b.parentId, name: b.name, size: b.size, mime, r2_key: key, mpu_id: mpu.uploadId }, owner);
 	} catch (e) {
 		await mpu.abort().catch(() => {});
 		throw e;
@@ -60,8 +64,9 @@ export async function uploadPart(
 	partNumber: number,
 	body: ReadableStream<Uint8Array> | null,
 	contentLength: number,
+	owner: string,
 ): Promise<{ partNumber: number; etag: string }> {
-	const u = await driveStub(env).getUpload(uploadId);
+	const u = await driveStub(env).getUpload(uploadId, owner);
 	if (!u) throw new DriveError("Upload not found", 404);
 	if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > Math.min(MAX_PARTS, partCount(u.size))) {
 		throw new DriveError("Invalid part number");
@@ -78,10 +83,11 @@ export async function completeUpload(
 	env: Env,
 	uploadId: string,
 	parts: Array<{ partNumber: number; etag: string }>,
+	owner: string,
 	source?: string,
 ): Promise<Item> {
 	const drive = driveStub(env);
-	const u = await drive.getUpload(uploadId);
+	const u = await drive.getUpload(uploadId, owner);
 	if (!u) throw new DriveError("Upload not found", 404);
 	const sorted = [...parts].sort((a, b) => a.partNumber - b.partNumber);
 	if (sorted.length !== partCount(u.size) || sorted.some((p, i) => p.partNumber !== i + 1)) {
@@ -94,12 +100,12 @@ export async function completeUpload(
 		await drive.removeUpload(uploadId);
 		throw new DriveError("The uploaded size doesn't match");
 	}
-	return drive.finishUpload(uploadId, source);
+	return drive.finishUpload(uploadId, owner, source);
 }
 
-export async function abortUpload(env: Env, uploadId: string): Promise<void> {
+export async function abortUpload(env: Env, uploadId: string, owner: string): Promise<void> {
 	const drive = driveStub(env);
-	const u = await drive.getUpload(uploadId);
+	const u = await drive.getUpload(uploadId, owner);
 	if (!u) return;
 	await env.BUCKET.resumeMultipartUpload(u.r2_key, u.mpu_id).abort().catch(() => {});
 	await drive.removeUpload(uploadId);
@@ -109,16 +115,17 @@ export async function abortUpload(env: Env, uploadId: string): Promise<void> {
 export async function putFile(
 	env: Env,
 	f: { parentId: string | null; name: string; size: number; mime?: string; body: ReadableStream<Uint8Array>; source?: string },
+	owner: string,
 ): Promise<Item> {
 	if (f.size > PART_SIZE) throw new DriveError("Too large for a single upload; use a multipart upload");
-	const stats = await driveStub(env).stats();
+	const stats = await driveStub(env).stats(owner);
 	if (stats.bytes + f.size > FREE_STORAGE_BYTES) throw new DriveError("Not enough storage left", 413);
 	const mime = cleanMime(f.mime);
 	const key = fileKey(crypto.randomUUID());
 	const { readable, writable } = new FixedLengthStream(f.size);
 	await Promise.all([f.body.pipeTo(writable), env.BUCKET.put(key, readable, { httpMetadata: { contentType: mime } })]);
 	try {
-		return await driveStub(env).addFile({ parentId: f.parentId, name: f.name, size: f.size, mime, key, source: f.source });
+		return await driveStub(env).addFile({ parentId: f.parentId, name: f.name, size: f.size, mime, key, source: f.source }, owner);
 	} catch (e) {
 		await env.BUCKET.delete(key);
 		throw e;
@@ -130,11 +137,11 @@ export async function putFile(
  * inside R2: in one go when small, otherwise part by part (each part is a
  * ranged read piped into a multipart upload), so nothing is held in memory.
  */
-export async function copyFile(env: Env, itemId: string): Promise<Item> {
+export async function copyFile(env: Env, itemId: string, owner: string): Promise<Item> {
 	const drive = driveStub(env);
-	const item = await drive.getItem(itemId);
+	const item = await drive.getItem(itemId, owner);
 	if (!item || item.trashed_at || item.kind !== "file" || !item.r2_key) throw new DriveError("File not found", 404);
-	const stats = await drive.stats();
+	const stats = await drive.stats(owner);
 	if (stats.bytes + item.size > FREE_STORAGE_BYTES) throw new DriveError("Not enough storage left for a copy", 413);
 	const mime = item.mime ?? "application/octet-stream";
 	const key = fileKey(crypto.randomUUID());
@@ -162,8 +169,8 @@ export async function copyFile(env: Env, itemId: string): Promise<Item> {
 		}
 	}
 	try {
-		const name = await drive.freeName(item.parent_id, `Copy of ${item.name}`);
-		return await drive.addFile({ parentId: item.parent_id, name, size: item.size, mime, key, source: item.source ?? undefined });
+		const name = await drive.freeName(item.parent_id, `Copy of ${item.name}`, owner);
+		return await drive.addFile({ parentId: item.parent_id, name, size: item.size, mime, key, source: item.source ?? undefined }, owner);
 	} catch (e) {
 		await env.BUCKET.delete(key);
 		throw e;
@@ -189,7 +196,8 @@ function contentDisposition(kind: "inline" | "attachment", filename: string): st
 /**
  * Stream a file's bytes, honouring Range (video seeking, PDF viewers) and
  * If-None-Match. Inline responses get a sandbox CSP so a file can't script
- * this origin; active types are always downloads.
+ * this origin; active types are always downloads. The caller supplies the
+ * already owner-scoped (or share-resolved) item, so no owner is needed here.
  */
 export async function serveFile(env: Env, item: Item, request: Request, opts: { download: boolean }): Promise<Response> {
 	if (!item.r2_key) return new Response("Not found", { status: 404 });
@@ -225,7 +233,7 @@ export async function serveFile(env: Env, item: Item, request: Request, opts: { 
 
 // ── editing and search ────────────────────────────────────────────
 
-/** Reads a small text file's contents into the search index (or marks it as not text). */
+/** Reads a small text file's contents into the search index (or marks it as not text). The item is already owner-scoped by the caller. */
 export async function indexItem(env: Env, item: Item): Promise<void> {
 	const drive = driveStub(env);
 	if (item.kind !== "file" || !item.r2_key || !indexable(item)) return void (await drive.markIndexed([item.id]));
@@ -234,9 +242,9 @@ export async function indexItem(env: Env, item: Item): Promise<void> {
 	await drive.indexContent(item.id, searchText(item, await obj.text()));
 }
 
-/** Indexes up to `limit` files not yet indexed; returns how many it looked at. */
-export async function indexBatch(env: Env, limit = 25): Promise<number> {
-	const batch = await driveStub(env).unindexed(limit);
+/** Indexes up to `limit` files not yet indexed; returns how many it looked at. Scoped to `owner`, or all owners for the admin reindex. */
+export async function indexBatch(env: Env, limit = 25, owner?: string): Promise<number> {
+	const batch = await driveStub(env).unindexed(limit, owner);
 	for (const item of batch) await indexItem(env, item).catch((e) => console.error("Index failed:", (e as Error).message));
 	return batch.length;
 }
@@ -250,13 +258,13 @@ const VERSION_EVERY_MS = 10 * 60_000;
  * keeps one, e.g. before a restore). The newest MAX_VERSIONS are kept; then
  * the search index is updated.
  */
-export async function saveContent(env: Env, id: string, text: string, force = false): Promise<Item> {
+export async function saveContent(env: Env, id: string, text: string, owner: string, force = false): Promise<Item> {
 	const drive = driveStub(env);
-	const item = await drive.getItem(id);
+	const item = await drive.getItem(id, owner);
 	if (!item || item.trashed_at || item.kind !== "file" || !item.r2_key) throw new DriveError("File not found", 404);
 	const bytes = new TextEncoder().encode(text);
 	if (bytes.byteLength > MAX_EDIT_BYTES) throw new DriveError("Too big to save from the editor (5 MB)", 413);
-	const stats = await drive.stats();
+	const stats = await drive.stats(owner);
 	if (stats.bytes - item.size + bytes.byteLength + item.size > FREE_STORAGE_BYTES) throw new DriveError("Not enough storage left", 413);
 	const mime = item.mime ?? "text/plain";
 	const last = force ? null : await drive.lastVersionAt(id);
@@ -268,34 +276,34 @@ export async function saveContent(env: Env, id: string, text: string, force = fa
 		if (drop.length) await env.BUCKET.delete(drop);
 	}
 	await env.BUCKET.put(item.r2_key, bytes, { httpMetadata: { contentType: mime } });
-	const saved = await drive.contentSaved(id, bytes.byteLength);
+	const saved = await drive.contentSaved(id, bytes.byteLength, owner);
 	if (indexable(saved)) await drive.indexContent(id, searchText(saved, text));
 	return saved;
 }
 
 /** A new document, spreadsheet or text file, ready to edit. */
-export async function createDocument(env: Env, parentId: string | null, kind: EditorKind, name?: string): Promise<Item> {
+export async function createDocument(env: Env, parentId: string | null, kind: EditorKind, owner: string, name?: string): Promise<Item> {
 	const spec = NEW_FILES[kind];
 	const drive = driveStub(env);
 	const wanted = name?.trim() || spec.name;
 	const bytes = new TextEncoder().encode(spec.content);
-	const finalName = await drive.freeName(parentId, wanted);
+	const finalName = await drive.freeName(parentId, wanted, owner);
 	const item = await putFile(env, {
 		parentId,
 		name: finalName,
 		size: bytes.byteLength,
 		mime: spec.mime,
 		body: new Blob([bytes]).stream(),
-	});
+	}, owner);
 	await drive.indexContent(item.id, searchText(item, spec.content));
 	return item;
 }
 
 /** Puts an earlier version back (the current contents become a version too). */
-export async function restoreVersion(env: Env, id: string, versionId: string): Promise<Item> {
-	const v = await driveStub(env).getVersion(id, versionId);
+export async function restoreVersion(env: Env, id: string, versionId: string, owner: string): Promise<Item> {
+	const v = await driveStub(env).getVersion(id, versionId, owner);
 	if (!v) throw new DriveError("Version not found", 404);
 	const obj = await env.BUCKET.get(v.r2_key);
 	if (!obj) throw new DriveError("Version not found", 404);
-	return saveContent(env, id, await obj.text(), true);
+	return saveContent(env, id, await obj.text(), owner, true);
 }

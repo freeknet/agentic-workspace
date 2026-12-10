@@ -55,8 +55,10 @@ binds it in its `wrangler.jsonc`:
 
 Methods: `info`, `list`, `search`, `getItem`, `saveFile` (a stream into a
 folder path such as `["From email"]`), `beginUpload` / `uploadPart` /
-`completeUpload` / `abortUpload`, and `createShareLink`. Service bindings stay
-inside Cloudflare and can't be called from the internet.
+`completeUpload` / `abortUpload`, and `createShareLink`. Each takes the
+signed-in person's Access email as its first argument (`owner`) and scopes to
+that person's files, so Mail can't act for one user while reading another's.
+Service bindings stay inside Cloudflare and can't be called from the internet.
 
 ## Setup
 
@@ -81,10 +83,21 @@ npm test           # Workers runtime tests (vitest + @cloudflare/vitest-plugin)
 npm run typecheck
 ```
 
+> **Upgrading an existing (single-user) drive to per-user files:** set
+> `DRIVE_PRIMARY_OWNER` to your Access email before deploying. Files created
+> before this change have no owner recorded; the first start after the var is
+> set claims them for that email so they stay visible. Leave it empty on a
+> fresh deployment.
+
 ## Security notes
 
 - Every request except `/s/*` needs a valid Access JWT for a person (service
   tokens are refused).
+- Each person's files are private to them: every item is tagged with its
+  owner's Access email, and every browse, search, edit, trash, copy and share
+  action is scoped to the signed-in owner. `DRIVE_USERS` only decides who may
+  open Drive at all. Share links (`/s/<token>`) stay public — the token is the
+  credential — and the admin console is the only reader that spans owners.
 - Files are served with `X-Content-Type-Options: nosniff` and a sandbox CSP, and
   HTML, SVG, XML and JavaScript are always downloads, so an uploaded file can't
   run script on the Drive origin.
