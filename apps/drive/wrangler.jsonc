@@ -3,6 +3,10 @@
 	"name": "agentic-drive",
 	"compatibility_date": "2026-11-01",
 	"main": "./workers/app.ts",
+	// Reachable only on its custom route, never a public *.workers.dev URL: those
+	// would bypass the Cloudflare Access app that guards the custom domain.
+	"workers_dev": false,
+	"preview_urls": false,
 	"observability": {
 		"enabled": true
 	},

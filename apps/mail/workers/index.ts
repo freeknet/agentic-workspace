@@ -131,11 +131,15 @@ app.use("/api/*", cors({
 	origin: (origin) => {
 		// Same-origin requests have no Origin header — allow them.
 		if (!origin) return origin;
-		// In development, allow localhost for Vite dev server.
-		try {
-			const url = new URL(origin);
-			if (url.hostname === "localhost" || url.hostname === "127.0.0.1") return origin;
-		} catch { /* invalid origin */ }
+		// Allow localhost for the Vite dev server, but only in a dev build —
+		// `import.meta.env.DEV` is statically false in the deployed worker, so a
+		// production deploy never reflects a localhost Origin back to an attacker.
+		if (import.meta.env.DEV) {
+			try {
+				const url = new URL(origin);
+				if (url.hostname === "localhost" || url.hostname === "127.0.0.1") return origin;
+			} catch { /* invalid origin */ }
+		}
 		// Returning undefined omits Access-Control-Allow-Origin, which only stops
 		// another site *reading* responses. Stopping it *making* requests is
 		// sameOriginOnly's job, below.
