@@ -13,9 +13,11 @@
  * never from a header a client could set.
  */
 import type { Env } from "../types";
+import type { AccessIdentity } from "./access";
 import { listMailboxes } from "./email-helpers";
 
 const identities = new WeakMap<Request, string>();
+const mcpIdentities = new WeakMap<Request, AccessIdentity>();
 
 /** Remembers the verified Access email for this request. */
 export function setIdentity(request: Request, email: string) {
@@ -25,6 +27,20 @@ export function setIdentity(request: Request, email: string) {
 /** The verified Access email for this request; null in local development or for service tokens. */
 export function identityOf(request: Request): string | null {
 	return identities.get(request) ?? null;
+}
+
+/**
+ * Remembers the full verified Access identity (user or service token) for this
+ * request, so the stateless MCP handler can authorize per mailbox without
+ * re-verifying the JWT. Set once in the Access middleware (workers/app.ts).
+ */
+export function setMcpIdentity(request: Request, identity: AccessIdentity) {
+	mcpIdentities.set(request, identity);
+}
+
+/** The verified Access identity for this request; null in local development (no Access layer). */
+export function mcpIdentityOf(request: Request): AccessIdentity | null {
+	return mcpIdentities.get(request) ?? null;
 }
 
 export interface MailboxAccess {

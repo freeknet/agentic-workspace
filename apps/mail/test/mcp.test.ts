@@ -1,24 +1,28 @@
 import { env, createExecutionContext } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { serveMcp } from "../workers/mcp";
+import { setMcpIdentity } from "../workers/lib/mailbox-access";
+import type { AccessIdentity } from "../workers/lib/access";
 import { MAILBOX, createMailbox, deliver, mime } from "./helpers";
 
 // The /mcp endpoint as workers/app.ts serves it: stateless, MCP SDK v2.
-async function rpc(method: string, params: Record<string, unknown> = {}, id = 1, origin?: string) {
-	const res = await serveMcp(
-		new Request("http://localhost/mcp", {
-			method: "POST",
-			headers: { Host: "localhost", "Content-Type": "application/json", Accept: "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18", ...(origin ? { Origin: origin } : {}) },
-			body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
-		}),
-		env as never,
-		createExecutionContext(),
-	);
+// `as` sets the verified Access identity the middleware would have attached
+// (null = local dev, no Access: full access, the default in these tests).
+async function rpc(method: string, params: Record<string, unknown> = {}, id = 1, origin?: string, as: AccessIdentity | null = null) {
+	const req = new Request("http://localhost/mcp", {
+		method: "POST",
+		headers: { Host: "localhost", "Content-Type": "application/json", Accept: "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18", ...(origin ? { Origin: origin } : {}) },
+		body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+	});
+	if (as) setMcpIdentity(req, as);
+	const res = await serveMcp(req, env as never, createExecutionContext());
 	const text = await res.text();
 	// The response is either JSON or a single SSE event.
 	const json = text.trimStart().startsWith("{") ? text : (text.split("\n").find((l) => l.startsWith("data:")) ?? "").slice(5);
 	return { status: res.status, body: JSON.parse(json) as { result?: any; error?: any } };
 }
+
+const user = (email: string): AccessIdentity => ({ kind: "user", email });
 
 describe("MCP endpoint", () => {
 	it("answers initialize from a 2025-protocol client", async () => {
@@ -57,5 +61,51 @@ describe("MCP endpoint", () => {
 	it("rejects invalid arguments", async () => {
 		const { body } = await rpc("tools/call", { name: "send_email", arguments: { mailboxId: MAILBOX, to: "not-an-email", subject: "x", bodyHtml: "x" } });
 		expect(body.error ?? body.result?.isError).toBeTruthy();
+	});
+});
+
+describe("MCP per-mailbox authorization", () => {
+	// Give MAILBOX an explicit member so membership (not the open default) decides.
+	async function mailboxWithMember(member: string) {
+		await createMailbox();
+		await deliver(mime({ subject: "Secret board deck" }));
+		const stored = (await (await env.BUCKET.get(`mailboxes/${MAILBOX}.json`))!.json()) as Record<string, unknown>;
+		await env.BUCKET.put(`mailboxes/${MAILBOX}.json`, JSON.stringify({ ...stored, access: { members: [member] } }));
+	}
+
+	it("hides a mailbox the caller may not open from list_mailboxes", async () => {
+		await mailboxWithMember("owner@example.com");
+		const mine = await rpc("tools/call", { name: "list_mailboxes" }, 1, undefined, user("owner@example.com"));
+		expect(mine.body.result.content[0].text).toContain(MAILBOX);
+		const stranger = await rpc("tools/call", { name: "list_mailboxes" }, 1, undefined, user("stranger@example.com"));
+		expect(stranger.body.result.content[0].text).not.toContain(MAILBOX);
+	});
+
+	it("refuses reads on a mailbox the caller may not open, as 'not found'", async () => {
+		await mailboxWithMember("owner@example.com");
+		const denied = await rpc("tools/call", { name: "list_emails", arguments: { mailboxId: MAILBOX } }, 1, undefined, user("stranger@example.com"));
+		expect(denied.body.result.isError).toBe(true);
+		expect(denied.body.result.content[0].text).toContain("not found");
+		expect(denied.body.result.content[0].text).not.toContain("Secret board deck");
+	});
+
+	it("refuses send_email from a mailbox the caller may not open", async () => {
+		await mailboxWithMember("owner@example.com");
+		const denied = await rpc(
+			"tools/call",
+			{ name: "send_email", arguments: { mailboxId: MAILBOX, to: "x@example.com", subject: "hi", bodyHtml: "hi" } },
+			1,
+			undefined,
+			user("stranger@example.com"),
+		);
+		expect(denied.body.result.isError).toBe(true);
+		expect(denied.body.result.content[0].text).toContain("not found");
+	});
+
+	it("lets a member read their own mailbox", async () => {
+		await mailboxWithMember("owner@example.com");
+		const ok = await rpc("tools/call", { name: "list_emails", arguments: { mailboxId: MAILBOX } }, 1, undefined, user("owner@example.com"));
+		expect(ok.body.result.isError).toBeFalsy();
+		expect(ok.body.result.content[0].text).toContain("Secret board deck");
 	});
 });

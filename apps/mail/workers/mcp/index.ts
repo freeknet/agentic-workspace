@@ -22,6 +22,59 @@ import {
 } from "../lib/tools";
 import { Folders, FOLDER_TOOL_DESCRIPTION, MOVE_FOLDER_TOOL_DESCRIPTION } from "../../shared/folders";
 import type { Env } from "../types";
+import type { AccessIdentity } from "../lib/access";
+import { serviceTokenMailboxes } from "../lib/access";
+import { canOpen, mcpIdentityOf, readSettings } from "../lib/mailbox-access";
+
+/**
+ * Per-caller authorization for the MCP tools. The web app and REST API scope
+ * every mailbox operation to the signed-in person (lib/mailbox-access.ts); the
+ * MCP endpoint must do the same, or any Access identity could read, send from
+ * and delete every mailbox. `canUse` gates a single mailbox; `filterMailboxes`
+ * trims `list_mailboxes` to what the caller may see.
+ */
+export interface McpAuthz {
+	canUse(mailboxId: string): Promise<boolean>;
+	filterMailboxes<T extends { id: string }>(all: T[]): Promise<T[]>;
+}
+
+/**
+ * Build the authorization for a verified Access identity.
+ * - A user is limited to the mailboxes they may open (membership).
+ * - A service token is limited to MCP_SERVICE_TOKEN_MAILBOXES, or every
+ *   mailbox when that is unset (see lib/access.ts).
+ * - No identity means local development (no Access layer): full access, which
+ *   matches identityOf()/canOpen(null) elsewhere.
+ */
+export function mcpAuthzFor(env: Env, identity: AccessIdentity | null): McpAuthz {
+	if (identity === null) {
+		return { canUse: async () => true, filterMailboxes: async (all) => all };
+	}
+	if (identity.kind === "user") {
+		const email = identity.email.trim().toLowerCase();
+		const allowed = async (id: string) => canOpen(env, await readSettings(env, id), email);
+		return {
+			canUse: allowed,
+			filterMailboxes: async (all) => {
+				const checks = await Promise.all(all.map((m) => allowed(m.id)));
+				return all.filter((_, i) => checks[i]);
+			},
+		};
+	}
+	if (identity.kind === "service") {
+		const scope = serviceTokenMailboxes(identity.clientId, (env as { MCP_SERVICE_TOKEN_MAILBOXES?: string }).MCP_SERVICE_TOKEN_MAILBOXES);
+		if (scope === null) {
+			return { canUse: async () => true, filterMailboxes: async (all) => all };
+		}
+		const set = new Set(scope);
+		return {
+			canUse: async (id) => set.has(id.trim().toLowerCase()),
+			filterMailboxes: async (all) => all.filter((m) => set.has(m.id.trim().toLowerCase())),
+		};
+	}
+	// Unknown identity: deny everything (the Access middleware already blocks these).
+	return { canUse: async () => false, filterMailboxes: async () => [] };
+}
 
 /** Wrap a plain result object into MCP content format. */
 function mcpText(result: unknown) {
@@ -64,21 +117,23 @@ function mcpResult(result: Record<string, unknown>) {
  * Clients that still speak the 2025 protocol are served by the SDK's
  * stateless fallback.
  */
-export function createEmailMcpServer(env: Env): McpServer {
+export function createEmailMcpServer(env: Env, authz: McpAuthz): McpServer {
 	const server = new McpServer({
 		name: "agentic-inbox",
 		version: "1.0.0",
 	});
 
 	/**
-	 * Verify a mailbox exists in R2 before operating on it.
-	 * Returns an MCP error response if the mailbox is not found, or null if valid.
+	 * Verify the caller may operate on this mailbox: it must exist AND the
+	 * caller must be allowed to open it. A mailbox the caller may not open is
+	 * reported as "not found" (the same as a missing one) so the endpoint never
+	 * reveals which other mailboxes exist.
 	 */
 	const verifyMailbox = async (mailboxId: string) => {
+		const notFound = mcpError(`Mailbox "${mailboxId}" not found. Use list_mailboxes to see available mailboxes.`);
 		const obj = await env.BUCKET.head(`mailboxes/${mailboxId}.json`);
-		if (!obj) {
-			return mcpError(`Mailbox "${mailboxId}" not found. Use list_mailboxes to see available mailboxes.`);
-		}
+		if (!obj) return notFound;
+		if (!(await authz.canUse(mailboxId))) return notFound;
 		return null;
 	};
 
@@ -88,7 +143,7 @@ export function createEmailMcpServer(env: Env): McpServer {
 		{ description: "List all available mailboxes", inputSchema: z.object({}) },
 		async () => {
 			const result = await toolListMailboxes(env);
-			return mcpText(result);
+			return mcpText(await authz.filterMailboxes(result));
 		},
 	);
 
@@ -462,7 +517,10 @@ export function createEmailMcpServer(env: Env): McpServer {
  * as Claude Code send no Origin.
  */
 export function serveMcp(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-	const handler = createMcpHandler(() => createEmailMcpServer(env), {
+	// Authorize from the identity the Access middleware verified for this
+	// request (workers/app.ts). null means local dev, where there is no Access.
+	const authz = mcpAuthzFor(env, mcpIdentityOf(request));
+	const handler = createMcpHandler(() => createEmailMcpServer(env, authz), {
 		route: "/mcp",
 		allowedOriginHostnames: [new URL(request.url).hostname],
 	});
