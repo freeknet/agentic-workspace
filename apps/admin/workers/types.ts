@@ -3,8 +3,6 @@ import type { DriveAdminRpc, MailAdminRpc } from "@agentic/contracts/admin";
 export interface Env extends Cloudflare.Env {
 	MAIL: Fetcher & MailAdminRpc;
 	DRIVE: Fetcher & DriveAdminRpc;
-	/** Optional secret: comma-separated emails allowed in (on top of the Access policy). */
-	ADMIN_EMAILS?: string;
 }
 
 export interface Vars {

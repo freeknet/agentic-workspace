@@ -116,6 +116,7 @@ export default function HomeRoute() {
 			setIsCreateOpen(false);
 			setNewPrefix("");
 			setNewName("");
+			if (canSelfCreate) navigate(`/mailbox/${encodeURIComponent(email.toLowerCase())}`);
 		} catch (err: unknown) {
 			const message = (err instanceof Error ? err.message : null) || "Failed to create mailbox";
 			setCreateError(message);
@@ -145,6 +146,9 @@ export default function HomeRoute() {
 	const isConfigured = !canManage;
 	// Every mailbox this person may open (the server filters by membership).
 	const accounts = mailboxes.map((m) => ({ ...m, name: m.email.split("@")[0] || m.email }));
+	// Someone Access lets in who has no mailbox yet may make their own (not when only EMAIL_ADDRESSES may exist).
+	const canSelfCreate = !!configData && configData.mailboxCreation !== "fixed" && mailboxesFetched && accounts.length === 0;
+	const canCreate = canManage || canSelfCreate;
 
 	const isLoading = !configData;
 
@@ -158,7 +162,7 @@ export default function HomeRoute() {
 						<Typography component="h1" sx={{ fontSize: 22 }}>
 							Mailboxes
 						</Typography>
-						{!isConfigured && (
+						{canCreate && (
 							<Button variant="contained" startIcon={<AddIcon />} onClick={() => setIsCreateOpen(true)}>
 								New Mailbox
 							</Button>
@@ -224,13 +228,15 @@ export default function HomeRoute() {
 								No mailboxes yet
 							</Typography>
 							<Typography variant="body2" color="text.secondary" sx={{ maxWidth: 360, mb: 2.5 }}>
-								{isConfigured
+								{canSelfCreate
+									? "Pick an address for your own mailbox. Only you will be able to open it."
+									: isConfigured
 									? configData?.adminUrl
 										? "Mailboxes are added from the admin console. Ones you're allowed to open appear here."
 										: "No mailbox is set up for you yet. Ask your administrator."
 									: "Create a mailbox to start sending and receiving emails with your domain."}
 							</Typography>
-							{!isConfigured && (
+							{canCreate && (
 								<Button variant="contained" startIcon={<AddIcon />} onClick={() => setIsCreateOpen(true)}>
 									Create Mailbox
 								</Button>

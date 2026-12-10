@@ -26,7 +26,9 @@ const app = new Hono<{ Bindings: Env; Variables: Vars }>();
 
 // Cloudflare Access: only a signed-in person may use the console. It fails
 // closed: with no Access app configured (POLICY_AUD unset) nothing loads.
-// Optional ADMIN_EMAILS (a secret, comma-separated) narrows it further.
+// ADMIN_EMAILS (comma-separated Access emails; a var or a secret) names the
+// administrators, and is required: Access often admits people to Mail and
+// Drive with the same policy, and they must not get the console with it.
 app.use("*", async (c, next) => {
 	if (import.meta.env.DEV) {
 		c.set("identity", { email: "dev@localhost", name: "Local developer" });
@@ -46,7 +48,8 @@ app.use("*", async (c, next) => {
 	const who = identify(payload);
 	if (who.kind !== "user") return c.text("This Access identity may not use the admin console", 403);
 	const allowed = (c.env.ADMIN_EMAILS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
-	if (allowed.length && !allowed.includes(who.email.toLowerCase())) return c.text("This account isn't an administrator", 403);
+	if (!allowed.length) return c.text("Set ADMIN_EMAILS to the administrators' Access emails.", 403);
+	if (!allowed.includes(who.email.toLowerCase())) return c.text("This account isn't an administrator", 403);
 	c.set("identity", { email: who.email, name: typeof payload.name === "string" ? payload.name : null });
 	return next();
 });

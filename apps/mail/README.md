@@ -164,11 +164,11 @@ Each mailbox is one address on `DOMAINS`. These `vars` in `wrangler.jsonc` decid
 | `MAX_MAILBOXES` | `10` | The most mailboxes that can exist. Each costs storage in the free-tier Durable Object and R2 allowances. |
 | `RESERVED_ADDRESSES` | `admin, administrator, hostmaster, postmaster, webmaster, root, abuse, security, ssladmin, ssl-admin, it, mailer-daemon, noreply, no-reply` | Names nobody can claim. Certificate authorities send domain-validation mail to the first five, so whoever holds them could get TLS certificates for your domain. Set `""` to allow all. |
 | `PLUS_ADDRESSING` | on | Mail to `name+anything@` arrives in `name@`. `"off"` treats it as a separate address. |
-| `REQUIRE_MAILBOX_MEMBERS` | off | `"true"`: a mailbox with no members opens for nobody, so every mailbox must name who may open it. |
+| `REQUIRE_MAILBOX_MEMBERS` | on | Every mailbox must name who may open it; one with no members opens for nobody. `"false"`: a mailbox with no members opens for anyone Access lets in (single-person deployments only). |
 
-**Who can open a mailbox.** Cloudflare Access decides who can sign in to Mail at all. Inside Mail, each mailbox can name **members**: the Access sign-in emails allowed to open it. Set them in the admin console (Users → a user → Who can open this mailbox). A mailbox with no members opens for anyone Access lets in, unless `REQUIRE_MAILBOX_MEMBERS` is on. Members can't see or change their own member list, and mailboxes they can't open don't show up for them (the API answers 404).
+**Who can open a mailbox.** Cloudflare Access decides who can sign in to Mail at all. Inside Mail, each mailbox can name **members**: the Access sign-in emails allowed to open it. Set them in the admin console (Users → a user → Who can open this mailbox). A mailbox with no members opens for no one (unless `REQUIRE_MAILBOX_MEMBERS` is `"false"`), so adding a person to the Access policy never shows them someone else's mail: give your own mailbox your sign-in email as its member first. Members can't see or change their own member list, and mailboxes they can't open don't show up for them (the API answers 404).
 
-**Recommended for a team.** Set `MAILBOX_CREATION` to `admin` and `REQUIRE_MAILBOX_MEMBERS` to `"true"`. Allow each person in Mail's Access policy, and give each mailbox its owner as its member. Put the admin console behind an Access policy for admins only.
+**Recommended for a team.** Set `MAILBOX_CREATION` to `admin` and leave `REQUIRE_MAILBOX_MEMBERS` unset. Allow each person in Mail's Access policy, and give each mailbox its owner as its member. Put the admin console behind an Access policy for admins only.
 
 Other safeguards:
 

@@ -113,6 +113,60 @@ async function getAgentModel(env: Env, mailboxId: string): Promise<string> {
 	}
 }
 
+/**
+ * Added to the system prompt for chat with the operator (not auto-drafts).
+ * The default prompt is written for auto-drafting ("only call draft_reply",
+ * "don't summarize"), which made the model answer questions from memory or
+ * refuse to summarize. Chat history also holds old auto-draft notes about
+ * mail that may be gone, so the model must look again every time.
+ */
+function chatInstructions(mailboxId: string): string {
+	return `
+
+## Chatting with the operator (overrides the auto-draft rules above)
+You are now talking with the owner of the mailbox ${mailboxId}. Today is ${new Date().toUTCString()}.
+- Answer their questions directly, including summaries. Summaries may use short lists.
+- ALWAYS call a tool to look at the mailbox before answering anything about its contents, even if earlier messages seem to answer it. Earlier messages in this chat (including "[Auto-triggered]" notes) can be out of date: emails get archived, deleted or moved. Never describe an email you did not just read with a tool.
+- list_emails returns "conversations" (grouped by thread) and the individual "emails". When asked how many conversations or threads, count conversations; the operator's inbox view shows conversations.
+- To summarize a conversation: call list_emails, take its thread_id, then call get_thread with exactly that thread_id. Never invent a thread_id.
+- If a tool returns nothing or an error, say so plainly. Do not guess.`;
+}
+
+/** Recent chat turns only: older ones cost tokens and mislead the model. */
+const CHAT_HISTORY_LIMIT = 24;
+
+type ListedEmail = { id: string; subject: string | null; sender: string | null; recipient: string | null; date: string | null; read?: unknown; starred?: unknown; thread_id: string | null; folder_id?: string | null; snippet?: string | null };
+
+/** Groups listed emails into conversations, newest first, the way the inbox shows them. */
+export function groupConversations(emails: ListedEmail[]) {
+	const byThread = new Map<string, ListedEmail[]>();
+	for (const e of emails) {
+		const key = e.thread_id || e.id;
+		const list = byThread.get(key);
+		if (list) list.push(e);
+		else byThread.set(key, [e]);
+	}
+	const conversations = [...byThread.entries()].map(([thread_id, list]) => {
+		const sorted = [...list].sort((a, b) => String(b.date ?? "").localeCompare(String(a.date ?? "")));
+		const latest = sorted[0];
+		return {
+			thread_id,
+			subject: sorted[sorted.length - 1].subject ?? latest.subject,
+			participants: [...new Set(sorted.flatMap((e) => [e.sender, e.recipient]).filter(Boolean))],
+			messages_in_folder: sorted.length,
+			latest_date: latest.date,
+			unread: sorted.some((e) => !e.read),
+			latest_snippet: (latest.snippet ?? "").replace(/\s+/g, " ").slice(0, 200),
+		};
+	});
+	return {
+		conversation_count: conversations.length,
+		email_count: emails.length,
+		conversations,
+		emails: emails.map(({ snippet: _s, ...e }) => e),
+	};
+}
+
 async function getSystemPrompt(env: Env, mailboxId: string): Promise<string> {
 	try {
 		const key = `mailboxes/${mailboxId}.json`;
@@ -133,7 +187,7 @@ function createEmailTools(env: Env, mailboxId: string) {
 	return {
 		list_emails: defineTool({
 			description:
-				"List emails in a folder. Returns email metadata (id, subject, sender, recipient, date, read/starred status, thread_id). Use folder='inbox' for received emails, 'sent' for sent emails.",
+				"List what is in a folder right now. Returns conversation_count and conversations (grouped by thread_id: subject, participants, latest date, snippet), plus each email's metadata (id, subject, sender, recipient, date, read/starred, thread_id). Use folder='inbox' for received emails, 'sent' for sent emails. Call this before answering any question about the mailbox.",
 			parameters: z.object({
 				folder: z
 					.string()
@@ -149,7 +203,8 @@ function createEmailTools(env: Env, mailboxId: string) {
 					.describe("Page number for pagination"),
 			}),
 			execute: async ({ folder, limit, page }): Promise<unknown> => {
-				return toolListEmails(env, mailboxId, { folder, limit, page });
+				const emails = (await toolListEmails(env, mailboxId, { folder, limit, page })) as ListedEmail[];
+				return { folder, page, ...groupConversations(emails) };
 			},
 		}),
 
@@ -291,6 +346,14 @@ function createEmailTools(env: Env, mailboxId: string) {
 	};
 }
 
+/** The last CHAT_HISTORY_LIMIT messages, starting on a user turn so tool calls aren't cut from their results. */
+export function recentMessages<T extends { role: string }>(messages: T[]): T[] {
+	if (messages.length <= CHAT_HISTORY_LIMIT) return messages;
+	let start = messages.length - CHAT_HISTORY_LIMIT;
+	while (start < messages.length - 1 && messages[start].role !== "user") start++;
+	return messages.slice(start);
+}
+
 export class EmailAgent extends AIChatAgent<Env> {
 	async onChatMessage(onFinish: Parameters<AIChatAgent<Env>["onChatMessage"]>[0]) {
 		const env = this.env;
@@ -301,8 +364,8 @@ export class EmailAgent extends AIChatAgent<Env> {
 
 		const result = streamText({
 			model: ai(model as typeof AGENT_MODEL),
-			instructions: systemPrompt,
-			messages: await convertToModelMessages(this.messages),
+			instructions: systemPrompt + chatInstructions(mailboxId),
+			messages: await convertToModelMessages(recentMessages(this.messages)),
 			tools,
 			stopWhen: isStepCount(5),
 			onEnd: onFinish,

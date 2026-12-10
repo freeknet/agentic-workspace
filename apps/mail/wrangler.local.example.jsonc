@@ -2,6 +2,8 @@
 // Merged over wrangler.jsonc at build time: vars key by key, routes replaced.
 {
 	"vars": {
+		// Who may reach Drive from Mail (same list as Drive's DRIVE_USERS). Empty: anyone.
+		"DRIVE_USERS": "you@example.com",
 		"DOMAINS": "example.com",
 		"EMAIL_ADDRESSES": ["you@example.com"],
 		"ADMIN_URL": "https://admin.example.com",

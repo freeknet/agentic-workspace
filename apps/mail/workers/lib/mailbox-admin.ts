@@ -67,7 +67,7 @@ export async function createMailboxRecord(
 	rawEmail: string,
 	name: string,
 	settings: Record<string, unknown> = {},
-	opts: { via: "admin" | "web"; actor: string } = { via: "web", actor: "unknown" },
+	opts: { via: "admin" | "web" | "self"; actor: string; members?: string[] } = { via: "web", actor: "unknown" },
 ) {
 	const email = rawEmail.trim().toLowerCase();
 	const existing = await listMailboxes(env.BUCKET);
@@ -75,7 +75,10 @@ export async function createMailboxRecord(
 	const problem = newMailboxProblem(policyFor(env), email, existing.length, opts.via);
 	if (problem) throw new MailboxAdminError(problem, 403);
 	const defaults = { fromName: name, forwarding: { enabled: false, email: "" }, signature: { enabled: false, text: "" }, autoReply: { enabled: false, subject: "", message: "" } };
-	const finalSettings = { ...defaults, ...settings };
+	const { access: _ignored, ...rest } = settings as Record<string, unknown> & { access?: unknown };
+	const finalSettings: Record<string, unknown> = { ...defaults, ...rest };
+	// Whoever makes a mailbox from Mail becomes its member, so it is theirs (lib/mailbox-access.ts).
+	if (opts.members?.length) finalSettings.access = { members: opts.members };
 	await env.BUCKET.put(`mailboxes/${email}.json`, JSON.stringify(finalSettings));
 	await env.MAILBOX.get(env.MAILBOX.idFromName(email)).getFolders();
 	await audit(env, { actor: opts.actor, action: "mailbox.create", target: email, detail: `via ${opts.via}` });

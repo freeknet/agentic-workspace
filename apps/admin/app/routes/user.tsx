@@ -220,8 +220,8 @@ export default function User() {
 }
 
 /**
- * Who may open this mailbox in Mail: Access sign-in emails. With none, anyone
- * your Access policy lets in can (unless REQUIRE_MAILBOX_MEMBERS is on).
+ * Who may open this mailbox in Mail: Access sign-in emails. With none, no one
+ * can (unless REQUIRE_MAILBOX_MEMBERS is "false": then anyone Access lets in).
  * People also need the Access policy to let them sign in at all.
  */
 function MembersCard({ id, members, requireMembers }: { id: string; members: string[]; requireMembers: boolean }) {
@@ -245,8 +245,8 @@ function MembersCard({ id, members, requireMembers }: { id: string; members: str
 				{list.length
 					? "Only these Cloudflare Access sign-ins can open it in Mail."
 					: requireMembers
-						? "No one can open it yet (REQUIRE_MAILBOX_MEMBERS is on). Add the people who should."
-						: "Anyone your Access policy lets in can open it. Add people to limit it to them."}
+						? "No one can open it yet. Add the people who should."
+						: "Anyone your Access policy lets in can open it (REQUIRE_MAILBOX_MEMBERS is \"false\"). Add people to limit it to them."}
 			</Typography>
 			<Box sx={{ display: "flex", gap: 0.5, flexWrap: "wrap" }}>
 				{list.map((m) => (

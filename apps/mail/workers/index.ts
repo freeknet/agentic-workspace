@@ -175,8 +175,11 @@ app.get("/api/v1/mailboxes", async (c) => {
 app.post("/api/v1/mailboxes", async (c) => {
 	const { name, settings, email } = CreateMailboxBody.parse(await c.req.json());
 	try {
-		const actor = identityOf(c.req.raw) ?? "owner";
-		return c.json(await createMailboxRecord(c.env, email, name, settings, { via: "web", actor }), 201);
+		const me = identityOf(c.req.raw);
+		// A signed-in person who can't open any mailbox may make one for themselves.
+		const self = me !== null && (await openableMailboxes(c.env, c.req.raw)).length === 0;
+		const via = self ? "self" : "web";
+		return c.json(await createMailboxRecord(c.env, email, name, settings, { via, actor: me ?? "owner", members: me ? [me] : undefined }), 201);
 	} catch (e) {
 		if (e instanceof MailboxAdminError) return c.json({ error: e.message }, e.status);
 		throw e;

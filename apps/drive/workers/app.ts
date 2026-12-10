@@ -49,7 +49,11 @@ app.use("*", async (c, next) => {
 	} catch {
 		return c.text("Invalid or expired Access token", 403);
 	}
-	if (identify(payload).kind !== "user") return c.text("This Access identity may not use this app", 403);
+	const who = identify(payload);
+	if (who.kind !== "user") return c.text("This Access identity may not use this app", 403);
+	// Drive is one shared store: DRIVE_USERS (comma-separated Access emails) limits who may open it.
+	const allowed = String((c.env as { DRIVE_USERS?: string }).DRIVE_USERS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+	if (allowed.length && !allowed.includes(who.email.toLowerCase())) return c.text("This account can't use Drive", 403);
 	return next();
 });
 

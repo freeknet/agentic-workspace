@@ -10,6 +10,8 @@
 		"nodejs_compat"
 	],
 	"vars": {
+		// Who may reach Drive from Mail (same list as Drive's DRIVE_USERS). Empty: anyone.
+		"DRIVE_USERS": "",
 		// Placeholders: put this deployment's values in wrangler.local.jsonc (git-ignored),
 		// which is merged over this file at build time. See wrangler.local.example.jsonc.
 		// Production deploys must also define POLICY_AUD and TEAM_DOMAIN.
@@ -24,8 +26,9 @@
 		// console add any valid address on DOMAINS ("fixed": only EMAIL_ADDRESSES; "open": Mail's
 		// own New mailbox button too). MAX_MAILBOXES caps how many exist. RESERVED_ADDRESSES
 		// (default: admin@, hostmaster@, postmaster@, webmaster@ and other system names) and
-		// PLUS_ADDRESSING ("off" to disable user+tag@) are optional. REQUIRE_MAILBOX_MEMBERS "true"
-		// makes a mailbox with no members open for no one.
+		// PLUS_ADDRESSING ("off" to disable user+tag@) are optional. Only a mailbox's members
+		// (set in the admin console) may open it; one with no members opens for no one, unless
+		// REQUIRE_MAILBOX_MEMBERS is "false" (then: anyone Access lets in).
 		"EMAIL_ADDRESSES": ["you@example.com"],
 		"MAILBOX_CREATION": "admin",
 		"MAX_MAILBOXES": "10",

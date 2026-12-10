@@ -80,7 +80,7 @@ export default function Security() {
 									["Limit", `${count} of ${cfg.maxMailboxes} used`],
 									["Reserved names", cfg.reserved.join(", ") || "None"],
 									["Plus addressing", cfg.plusAddressing ? "On" : "Off"],
-									["Members required", cfg.requireMembers ? "Yes: a mailbox with no members opens for no one" : "No: a mailbox with no members opens for anyone Access lets in"],
+									["Members required", cfg.requireMembers ? "Yes: a mailbox with no members opens for no one" : "No (REQUIRE_MAILBOX_MEMBERS is \"false\"): a mailbox with no members opens for anyone Access lets in"],
 								] as const
 							).map(([k, v]) => (
 								<Box key={k} sx={{ display: "contents" }}>

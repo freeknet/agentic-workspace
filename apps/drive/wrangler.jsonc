@@ -10,6 +10,8 @@
 		"nodejs_compat"
 	],
 	"vars": {
+		// Who may use Drive (comma-separated Access emails). Empty: anyone Access lets in.
+		"DRIVE_USERS": "",
 		// Placeholders: put this deployment's values in wrangler.local.jsonc (git-ignored),
 		// which is merged over this file at build time. See wrangler.local.example.jsonc.
 		// Cloudflare Access: team domain and the audience tag of the "agentic-drive"

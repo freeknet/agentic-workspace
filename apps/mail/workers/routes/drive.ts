@@ -7,11 +7,27 @@ import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { driveError, getDrive, SAVED_FOLDER, SENT_FOLDER, SENT_LINK_DAYS, type DriveRpc } from "../lib/drive";
 import type { MailboxContext } from "../lib/mailbox";
+import { identityOf } from "../lib/mailbox-access";
 
 type AppContext = Context<MailboxContext>;
 
+/**
+ * Drive is one shared store with no per-person files, so only the people in
+ * DRIVE_USERS (comma-separated Access emails, the same list as Drive's own)
+ * may reach it from Mail. Unset: anyone who can open a mailbox.
+ */
+export function mayUseDrive(env: { DRIVE_USERS?: string }, email: string | null): boolean {
+	if (email === null) return true; // local dev or a service token
+	const allowed = (env.DRIVE_USERS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+	return !allowed.length || allowed.includes(email);
+}
+
+function driveFor(c: AppContext): DriveRpc | null {
+	return mayUseDrive(c.env as { DRIVE_USERS?: string }, identityOf(c.req.raw)) ? getDrive(c.env) : null;
+}
+
 async function withDrive(c: AppContext, fn: (drive: DriveRpc) => Promise<Response>): Promise<Response> {
-	const drive = getDrive(c.env);
+	const drive = driveFor(c);
 	if (!drive) return c.json({ error: "Drive isn't connected" }, 404);
 	try {
 		return await fn(drive);
@@ -31,7 +47,7 @@ const LinkBody = z.object({ days: z.number().int().min(1).max(365).nullable().op
 export function registerDriveRoutes(app: Hono<MailboxContext>) {
 	/** Whether Drive is connected, and its storage use. Never fails: the UI hides Drive features when `available` is false. */
 	app.get("/api/v1/drive", async (c: AppContext) => {
-		const drive = getDrive(c.env);
+		const drive = driveFor(c);
 		if (!drive) return c.json({ available: false });
 		try {
 			return c.json({ available: true, ...(await drive.info()) });

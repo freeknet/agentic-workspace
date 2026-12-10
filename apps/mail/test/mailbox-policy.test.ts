@@ -1,6 +1,8 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { canOpen, identityOf, membersOf, setIdentity } from "../workers/lib/mailbox-access";
+import { createMailboxRecord } from "../workers/lib/mailbox-admin";
+import { groupConversations, recentMessages } from "../workers/agent";
 import { DEFAULT_RESERVED, mailboxPolicy, newMailboxProblem, recipientMailbox } from "../workers/lib/mailbox-policy";
 import type { Env } from "../workers/types";
 import { MAILBOX, api, createMailbox, deliver, mime } from "./helpers";
@@ -61,8 +63,9 @@ describe("mailbox policy (deploy settings)", () => {
 
 describe("who may open a mailbox", () => {
 	const E = env as unknown as Env;
-	it("opens for anyone Access lets in when it has no members; only members when it does", () => {
-		expect(canOpen(E, {}, "a@x.test")).toBe(true);
+	it("opens only for members; with none, for no one unless REQUIRE_MAILBOX_MEMBERS is \"false\"", () => {
+		expect(canOpen(E, {}, "a@x.test")).toBe(false);
+		expect(canOpen({ ...E, REQUIRE_MAILBOX_MEMBERS: "false" } as Env, {}, "a@x.test")).toBe(true);
 		expect(canOpen(E, { access: { members: ["A@x.test"] } }, "a@x.test")).toBe(true);
 		expect(canOpen(E, { access: { members: ["a@x.test"] } }, "b@x.test")).toBe(false);
 		expect(canOpen(E, { access: { members: ["a@x.test"] } }, null)).toBe(true); // local dev / service token
@@ -87,6 +90,19 @@ describe("who may open a mailbox", () => {
 		expect(after).toMatchObject({ fromName: "Me", access: { members: ["me@example.com"] } });
 	});
 
+	it("lets someone with no mailbox make their own (not in fixed), and makes them its only member", async () => {
+		const admin = mailboxPolicy({ DOMAINS: "example.com", MAILBOX_CREATION: "admin" });
+		expect(newMailboxProblem(admin, "new@example.com", 1, "web")).toMatch(/admin console/);
+		expect(newMailboxProblem(admin, "new@example.com", 1, "self")).toBeNull();
+		expect(newMailboxProblem(admin, "admin@example.com", 1, "self")).toMatch(/reserved/);
+		expect(newMailboxProblem(mailboxPolicy(base), "new@example.com", 1, "self")).toMatch(/EMAIL_ADDRESSES/);
+		const made = await createMailboxRecord({ ...(env as unknown as Env), MAILBOX_CREATION: "admin" } as Env, "friend@example.com", "Friend", { access: { members: ["intruder@x.test"] } } as Record<string, unknown>, { via: "self", actor: "friend@gmail.test", members: ["friend@gmail.test"] });
+		expect(made.settings.access).toEqual({ members: ["friend@gmail.test"] });
+		const stored = await (await env.BUCKET.get("mailboxes/friend@example.com.json"))!.json();
+		expect(canOpen(env as unknown as Env, stored, "friend@gmail.test")).toBe(true);
+		expect(canOpen(env as unknown as Env, stored, "owner@gmail.test")).toBe(false);
+	});
+
 	it("delivers user+tag@ to user@", async () => {
 		await createMailbox();
 		const r = await deliver(mime({ subject: "Tagged" }), { to: "me+news@example.com" });
@@ -94,5 +110,24 @@ describe("who may open a mailbox", () => {
 		const list = (await (await api(`/api/v1/mailboxes/${encodeURIComponent(MAILBOX)}/emails?folder=inbox&threaded=true`)).json()) as { emails: Array<{ subject: string }> };
 		expect(list.emails.map((e) => e.subject)).toContain("Tagged");
 		expect((await deliver(mime({ subject: "x" }), { to: "me@other.test" })).rejected).toMatch(/No such user/);
+	});
+});
+
+describe("email agent context", () => {
+	it("groups listed emails into conversations like the inbox", () => {
+		const e = (id: string, thread_id: string, date: string, subject = "Strobe") => ({ id, thread_id, date, subject, sender: "a@x.test", recipient: "me@example.com", read: 1, snippet: `hi ${id}` });
+		const out = groupConversations([e("3", "t1", "2026-11-27"), e("2", "t1", "2026-11-26"), e("1", "t2", "2026-11-01", "Other")]);
+		expect(out.conversation_count).toBe(2);
+		expect(out.email_count).toBe(3);
+		expect(out.conversations[0]).toMatchObject({ thread_id: "t1", messages_in_folder: 2, latest_date: "2026-11-27", latest_snippet: "hi 3" });
+	});
+
+	it("keeps only recent chat turns, starting on a user message", () => {
+		const msgs = Array.from({ length: 40 }, (_, i) => ({ role: i % 3 === 0 ? "user" : "assistant", i }));
+		const kept = recentMessages(msgs);
+		expect(kept.length).toBeLessThanOrEqual(24);
+		expect(kept[0].role).toBe("user");
+		expect(kept.at(-1)).toBe(msgs.at(-1));
+		expect(recentMessages(msgs.slice(0, 5))).toHaveLength(5);
 	});
 });

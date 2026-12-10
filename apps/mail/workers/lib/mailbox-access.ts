@@ -3,10 +3,11 @@
  *
  * Cloudflare Access decides who may use the app at all. On top of that,
  * each mailbox can list its members (Access sign-in emails, set from the
- * admin console): when it does, only they can open it. A mailbox with no
- * members opens for anyone Access lets in, the original single-owner
- * behaviour, unless the deployment sets REQUIRE_MAILBOX_MEMBERS = "true",
- * in which case it opens for no one until members are assigned.
+ * admin console), and only they can open it. A mailbox with no members
+ * opens for no one, so letting a new person through Access never shows them
+ * someone else's mail. A single-person deployment that wants the old
+ * behaviour (no members: anyone Access lets in) sets
+ * REQUIRE_MAILBOX_MEMBERS = "false".
  *
  * The signed-in email comes from the verified Access JWT (workers/app.ts),
  * never from a header a client could set.
@@ -35,13 +36,14 @@ export function membersOf(settings: unknown): string[] {
 	return Array.isArray(m) ? m.map((e) => String(e).trim().toLowerCase()).filter(Boolean) : [];
 }
 
-const strict = (env: Env) => String((env as { REQUIRE_MAILBOX_MEMBERS?: string }).REQUIRE_MAILBOX_MEMBERS ?? "").toLowerCase() === "true";
+/** Whether a mailbox with no members stays closed (the default; REQUIRE_MAILBOX_MEMBERS = "false" opens it to anyone Access lets in). */
+export const membersRequired = (env: Env) => String((env as { REQUIRE_MAILBOX_MEMBERS?: string }).REQUIRE_MAILBOX_MEMBERS ?? "").trim().toLowerCase() !== "false";
 
 /** Whether `email` may open a mailbox with these settings (null email: dev or a service token, already limited by Access). */
 export function canOpen(env: Env, settings: unknown, email: string | null): boolean {
 	if (email === null) return true;
 	const members = membersOf(settings);
-	if (!members.length) return !strict(env);
+	if (!members.length) return !membersRequired(env);
 	return members.includes(email);
 }
 

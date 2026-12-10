@@ -8,7 +8,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { neuronsFor } from "../shared/ai-models";
 import { listMailboxes } from "./lib/email-helpers";
 import { audit, createMailboxRecord, deleteMailboxData, listAudit, MailboxAdminError, policyFor } from "./lib/mailbox-admin";
-import { membersOf } from "./lib/mailbox-access";
+import { membersOf, membersRequired } from "./lib/mailbox-access";
 import { z } from "zod";
 import { MailboxSettingsSchema } from "./index";
 import type { MailAdminRpc } from "@agentic/contracts/admin";
@@ -42,7 +42,7 @@ export class MailAdmin extends WorkerEntrypoint<Env> implements MailAdminRpc {
 			maxMailboxes: p.max,
 			reserved: p.reserved,
 			plusAddressing: p.plusAddressing,
-			requireMembers: String((this.env as { REQUIRE_MAILBOX_MEMBERS?: string }).REQUIRE_MAILBOX_MEMBERS ?? "").toLowerCase() === "true",
+			requireMembers: membersRequired(this.env),
 			url: (this.env as { MAIL_URL?: string }).MAIL_URL ?? "",
 		};
 	}
@@ -126,7 +126,7 @@ export class MailAdmin extends WorkerEntrypoint<Env> implements MailAdminRpc {
 		return parsed.data;
 	}
 
-	/** Who may open the mailbox (Access sign-in emails); empty: anyone Access lets in (unless REQUIRE_MAILBOX_MEMBERS). */
+	/** Who may open the mailbox (Access sign-in emails); empty: no one (or, with REQUIRE_MAILBOX_MEMBERS "false", anyone Access lets in). */
 	async setMembers(id: string, members: string[], actor = "admin") {
 		const list = z.array(z.email().max(254)).max(50).safeParse(members.map((m) => m.trim().toLowerCase()).filter(Boolean));
 		if (!list.success) throw new Error("[400] Members must be email addresses");
@@ -134,7 +134,7 @@ export class MailAdmin extends WorkerEntrypoint<Env> implements MailAdminRpc {
 		if (!stored) throw new Error("[404] Mailbox not found");
 		const unique = [...new Set(list.data)];
 		await this.env.BUCKET.put(`mailboxes/${id}.json`, JSON.stringify({ ...stored, access: { members: unique } }));
-		await audit(this.env, { actor, action: "mailbox.members", target: id, detail: unique.length ? `${unique.length} member${unique.length === 1 ? "" : "s"}` : "open to everyone Access allows" });
+		await audit(this.env, { actor, action: "mailbox.members", target: id, detail: unique.length ? `${unique.length} member${unique.length === 1 ? "" : "s"}` : membersRequired(this.env) ? "no members: closed to everyone" : "open to everyone Access allows" });
 		return unique;
 	}
 

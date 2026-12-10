@@ -65,10 +65,12 @@ export function mailboxPolicy(env: PolicyEnv): MailboxPolicy {
 
 /**
  * Why `email` can't become a new mailbox, or null if it can. `via` is where
- * the request came from: the admin console, Mail's own page, or the
- * automatic set-up of EMAIL_ADDRESSES.
+ * the request came from: the admin console, Mail's own page, the automatic
+ * set-up of EMAIL_ADDRESSES, or "self": Mail's page for a signed-in person
+ * who can't open any mailbox yet, who may make one for themselves (not in
+ * "fixed", where only EMAIL_ADDRESSES exist).
  */
-export function newMailboxProblem(policy: MailboxPolicy, rawEmail: string, existing: number, via: "admin" | "web" | "auto"): string | null {
+export function newMailboxProblem(policy: MailboxPolicy, rawEmail: string, existing: number, via: "admin" | "web" | "self" | "auto"): string | null {
 	const email = rawEmail.trim().toLowerCase();
 	const at = email.lastIndexOf("@");
 	if (at < 1) return "Not an email address";

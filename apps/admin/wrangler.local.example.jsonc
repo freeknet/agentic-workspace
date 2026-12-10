@@ -2,6 +2,8 @@
 // Merged over wrangler.jsonc at build time: vars key by key, routes replaced.
 {
 	"vars": {
+		// Administrators (comma-separated Access emails). Required: empty lets no one in.
+		"ADMIN_EMAILS": "you@example.com",
 		"MAIL_URL": "https://mail.example.com",
 		"DRIVE_URL": "https://drive.example.com",
 		"TEAM_DOMAIN": "https://your-team.cloudflareaccess.com",
