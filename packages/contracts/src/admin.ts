@@ -104,6 +104,8 @@ export interface MailAdminRpc {
 	deleteMailbox(id: string, actor: string): Promise<boolean>;
 	removeDevice(id: string, endpoint: string, actor: string): Promise<boolean>;
 	auditLog(limit?: number): Promise<AuditEntry[]>;
+	/** Append an audit entry on behalf of another admin surface (e.g. Drive actions from the console). */
+	record(entry: { action: string; target: string; detail?: string }, actor: string): Promise<void>;
 }
 
 export interface DriveAdminRpc {
