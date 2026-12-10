@@ -37,3 +37,34 @@ export function isAllowed(identity: AccessIdentity, path: string, allowedService
 	}
 	return false;
 }
+
+/**
+ * Which mailboxes a service token may reach over MCP.
+ *
+ * Service tokens carry no `email` claim, so the per-mailbox members rule
+ * (lib/mailbox-access.ts) has nothing to match on. Without an explicit scope a
+ * token would reach every mailbox, so deployments that provision MCP service
+ * tokens should pin them with MCP_SERVICE_TOKEN_MAILBOXES: comma-separated
+ * entries, each either a bare mailbox address (allowed for every service
+ * token) or `clientId:mailbox` (allowed only for that token's client id).
+ *
+ * Returns `null` when the variable is unset/empty — unscoped, every mailbox,
+ * the original behaviour — or a lowercased allowlist (possibly empty, meaning
+ * this token was not granted any mailbox) once any entry is configured.
+ */
+export function serviceTokenMailboxes(clientId: string, config?: string): string[] | null {
+	const entries = (config ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+	if (!entries.length) return null;
+	const allow = new Set<string>();
+	for (const entry of entries) {
+		const sep = entry.indexOf(":");
+		if (sep === -1) {
+			allow.add(entry.toLowerCase());
+			continue;
+		}
+		const id = entry.slice(0, sep).trim();
+		const mailbox = entry.slice(sep + 1).trim().toLowerCase();
+		if (id === clientId && mailbox) allow.add(mailbox);
+	}
+	return [...allow];
+}

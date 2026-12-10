@@ -11,7 +11,7 @@ import { serveMcp } from "./mcp";
 import { identify, isAllowed } from "./lib/access";
 import { sameOriginOnly } from "./lib/same-origin";
 import type { Env } from "./types";
-import { canOpen, identityOf, openableMailboxes, readSettings, setIdentity } from "./lib/mailbox-access";
+import { canOpen, identityOf, openableMailboxes, readSettings, setIdentity, setMcpIdentity } from "./lib/mailbox-access";
 
 export { MailboxDO } from "./durableObject";
 export { EmailAgent } from "./agent";
@@ -102,6 +102,9 @@ app.use("*", async (c, next) => {
 	// (lib/mailbox-access.ts): a mailbox with members opens only for them.
 	const who = identify(payload);
 	if (who.kind === "user") setIdentity(c.req.raw, who.email);
+	// The stateless /mcp handler authorizes per mailbox from this same identity
+	// (users by membership, service tokens by MCP_SERVICE_TOKEN_MAILBOXES).
+	setMcpIdentity(c.req.raw, who);
 	return next();
 });
 
