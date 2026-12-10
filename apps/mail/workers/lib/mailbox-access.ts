@@ -69,6 +69,35 @@ export async function readSettings(env: Env, mailboxId: string): Promise<Record<
 	return obj ? ((await obj.json().catch(() => ({}))) as Record<string, unknown>) : null;
 }
 
+/**
+ * Read a mailbox's settings, let `mutate` compute the next value, and write it
+ * back only if nothing changed it in between (an R2 conditional put on the
+ * object's ETag), retrying on a lost race. This stops a web settings save and
+ * an admin member change from silently clobbering each other — e.g. the web
+ * save writing back a stale `access` and re-granting a member the admin just
+ * removed. `mutate` gets the current settings (null if the mailbox is gone)
+ * and returns the next settings, or null to abort (not found / not allowed).
+ * Returns the written settings, or null if `mutate` aborted.
+ */
+export async function mutateSettings(
+	env: Env,
+	mailboxId: string,
+	mutate: (current: Record<string, unknown> | null) => Record<string, unknown> | null,
+	attempts = 5,
+): Promise<Record<string, unknown> | null> {
+	const key = `mailboxes/${mailboxId}.json`;
+	for (let i = 0; i < attempts; i++) {
+		const obj = await env.BUCKET.get(key);
+		const current = obj ? ((await obj.json().catch(() => ({}))) as Record<string, unknown>) : null;
+		const next = mutate(current);
+		if (next === null) return null;
+		if (!obj) return null; // Mutate wanted to write, but the mailbox doesn't exist.
+		const written = await env.BUCKET.put(key, JSON.stringify(next), { onlyIf: { etagMatches: obj.etag } });
+		if (written) return next;
+	}
+	throw new Error("[409] The mailbox was changed at the same time. Please try again.");
+}
+
 /** The mailboxes this request's user may open. */
 export async function openableMailboxes(env: Env, request: Request) {
 	const email = identityOf(request);

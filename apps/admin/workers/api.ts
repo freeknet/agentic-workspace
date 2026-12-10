@@ -17,7 +17,12 @@ api.onError((e, c) => {
 });
 api.use("*", sameOriginOnly);
 
-const email = z.email().max(254);
+// Normalize to lowercase so mailbox ids match regardless of how the caller
+// cased the address — mailbox records and membership are keyed on the id.
+const email = z
+	.email()
+	.max(254)
+	.transform((s) => s.toLowerCase());
 
 /** Who's signed in, and where the apps live. */
 api.get("/me", (c) =>
