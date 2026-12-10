@@ -23,19 +23,24 @@ export interface DriveLink {
 	expiresAt: number | null;
 }
 
+/**
+ * Every call takes the signed-in person's Access email as `owner` first, so
+ * Drive scopes to that one account. Mail passes identityOf(request); keep this
+ * in step with agentic-drive/workers/service.ts (DriveService).
+ */
 export interface DriveRpc {
-	info(): Promise<{ url: string; bytes: number; files: number; trashBytes: number; limit: number }>;
-	list(parentId: string | null): Promise<{ breadcrumbs: Array<{ id: string; name: string }>; items: DriveItem[] }>;
-	search(query: string): Promise<DriveItem[]>;
-	getItem(id: string): Promise<DriveItem | null>;
-	saveFile(f: { name: string; size: number; mime?: string; body: ReadableStream<Uint8Array>; folder?: string[]; source?: string }): Promise<DriveItem>;
-	beginUpload(b: { name: string; size: number; mime?: string; folder?: string[]; source?: string }): Promise<
+	info(owner: string): Promise<{ url: string; bytes: number; files: number; trashBytes: number; limit: number }>;
+	list(owner: string, parentId: string | null): Promise<{ breadcrumbs: Array<{ id: string; name: string }>; items: DriveItem[] }>;
+	search(owner: string, query: string): Promise<DriveItem[]>;
+	getItem(owner: string, id: string): Promise<DriveItem | null>;
+	saveFile(owner: string, f: { name: string; size: number; mime?: string; body: ReadableStream<Uint8Array>; folder?: string[]; source?: string }): Promise<DriveItem>;
+	beginUpload(owner: string, b: { name: string; size: number; mime?: string; folder?: string[]; source?: string }): Promise<
 		{ uploadId: string; partSize: number; partCount: number } | { file: DriveItem }
 	>;
-	uploadPart(uploadId: string, partNumber: number, body: ReadableStream<Uint8Array>, length: number): Promise<{ partNumber: number; etag: string }>;
-	completeUpload(uploadId: string, parts: Array<{ partNumber: number; etag: string }>, source?: string): Promise<DriveItem>;
-	abortUpload(uploadId: string): Promise<void>;
-	createShareLink(itemId: string, days?: number | null): Promise<DriveLink>;
+	uploadPart(owner: string, uploadId: string, partNumber: number, body: ReadableStream<Uint8Array>, length: number): Promise<{ partNumber: number; etag: string }>;
+	completeUpload(owner: string, uploadId: string, parts: Array<{ partNumber: number; etag: string }>, source?: string): Promise<DriveItem>;
+	abortUpload(owner: string, uploadId: string): Promise<void>;
+	createShareLink(owner: string, itemId: string, days?: number | null): Promise<DriveLink>;
 }
 
 export function getDrive(env: Env): DriveRpc | null {

@@ -17,55 +17,61 @@ function slim(i: Item): DriveItem {
 	return { id: i.id, parent_id: i.parent_id, kind: i.kind, name: i.name, size: i.size, mime: i.mime, created_at: i.created_at, updated_at: i.updated_at };
 }
 
+/**
+ * Mail calls this on behalf of a signed-in person, so every method takes that
+ * person's Access email as `owner` and scopes to their files — Mail can't reach
+ * one user's Drive while acting for another. Mail passes the mailbox user's
+ * email; see agentic-inbox/workers/routes/drive.ts.
+ */
 export class DriveService extends WorkerEntrypoint<Env> {
-	/** Web address of the Drive app, for "Open in Drive" links. */
-	async info() {
-		const stats = await driveStub(this.env).stats();
+	/** Web address of the Drive app, and the owner's storage use. */
+	async info(owner: string) {
+		const stats = await driveStub(this.env).stats(owner);
 		return { url: this.env.PUBLIC_URL, ...stats, limit: FREE_STORAGE_BYTES };
 	}
 
-	async list(parentId: string | null) {
-		const r = await driveStub(this.env).list(parentId);
+	async list(owner: string, parentId: string | null) {
+		const r = await driveStub(this.env).list(parentId, owner);
 		return { breadcrumbs: r.breadcrumbs, items: r.items.map(slim) };
 	}
 
-	async search(query: string) {
-		return (await driveStub(this.env).search(query)).map(slim);
+	async search(owner: string, query: string) {
+		return (await driveStub(this.env).search(query, owner)).map(slim);
 	}
 
-	async getItem(id: string) {
-		const i = await driveStub(this.env).getItem(id);
+	async getItem(owner: string, id: string) {
+		const i = await driveStub(this.env).getItem(id, owner);
 		return i && !i.trashed_at ? slim(i) : null;
 	}
 
 	/** Save a stream (e.g. an email attachment) into a folder path such as ["From email"]. */
-	async saveFile(f: { name: string; size: number; mime?: string; body: ReadableStream<Uint8Array>; folder?: string[]; source?: string }) {
-		const parentId = f.folder?.length ? await driveStub(this.env).ensureFolderPath(f.folder) : null;
-		return slim(await putFile(this.env, { parentId, name: f.name, size: f.size, mime: f.mime, body: f.body, source: f.source }));
+	async saveFile(owner: string, f: { name: string; size: number; mime?: string; body: ReadableStream<Uint8Array>; folder?: string[]; source?: string }) {
+		const parentId = f.folder?.length ? await driveStub(this.env).ensureFolderPath(f.folder, owner) : null;
+		return slim(await putFile(this.env, { parentId, name: f.name, size: f.size, mime: f.mime, body: f.body, source: f.source }, owner));
 	}
 
 	/** Start a multipart upload into a folder path; parts then go through uploadPart. */
-	async beginUpload(b: Omit<BeginUpload, "parentId"> & { folder?: string[] }) {
-		const parentId = b.folder?.length ? await driveStub(this.env).ensureFolderPath(b.folder) : null;
-		const r = await beginUpload(this.env, { ...b, parentId });
+	async beginUpload(owner: string, b: Omit<BeginUpload, "parentId"> & { folder?: string[] }) {
+		const parentId = b.folder?.length ? await driveStub(this.env).ensureFolderPath(b.folder, owner) : null;
+		const r = await beginUpload(this.env, { ...b, parentId }, owner);
 		return "file" in r ? { file: slim(r.file) } : r;
 	}
 
-	async uploadPart(uploadId: string, partNumber: number, body: ReadableStream<Uint8Array>, length: number) {
-		return uploadPart(this.env, uploadId, partNumber, body, length);
+	async uploadPart(owner: string, uploadId: string, partNumber: number, body: ReadableStream<Uint8Array>, length: number) {
+		return uploadPart(this.env, uploadId, partNumber, body, length, owner);
 	}
 
-	async completeUpload(uploadId: string, parts: Array<{ partNumber: number; etag: string }>, source?: string) {
-		return slim(await completeUpload(this.env, uploadId, parts, source));
+	async completeUpload(owner: string, uploadId: string, parts: Array<{ partNumber: number; etag: string }>, source?: string) {
+		return slim(await completeUpload(this.env, uploadId, parts, owner, source));
 	}
 
-	async abortUpload(uploadId: string) {
-		await abortUpload(this.env, uploadId);
+	async abortUpload(owner: string, uploadId: string) {
+		await abortUpload(this.env, uploadId, owner);
 	}
 
 	/** A public download link for a file. `days` null means it never expires. */
-	async createShareLink(itemId: string, days?: number | null) {
-		const s = await driveStub(this.env).createShare(itemId, shareExpiry(days));
+	async createShareLink(owner: string, itemId: string, days?: number | null) {
+		const s = await driveStub(this.env).createShare(itemId, shareExpiry(days), owner);
 		return { url: shareUrl(this.env, s.token), token: s.token, expiresAt: s.expires_at };
 	}
 }

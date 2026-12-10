@@ -4,6 +4,9 @@
 	"vars": {
 		// Who may use Drive (comma-separated Access emails). Empty: anyone Access lets in.
 		"DRIVE_USERS": "you@example.com",
+		// Upgrades only: claim existing (pre-ownership) files for this email so a
+		// single-user drive keeps them. Leave empty on a fresh deployment.
+		"DRIVE_PRIMARY_OWNER": "",
 		"PUBLIC_URL": "https://drive.example.com",
 		"MAIL_URL": "https://mail.example.com",
 		"ADMIN_URL": "https://admin.example.com",

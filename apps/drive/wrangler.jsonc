@@ -15,7 +15,12 @@
 	],
 	"vars": {
 		// Who may use Drive (comma-separated Access emails). Empty: anyone Access lets in.
+		// Each person's files are now kept separate; this only gates who may open Drive at all.
 		"DRIVE_USERS": "",
+		// Upgrades only: the Access email that existing (pre-ownership) files are
+		// claimed for, so a single-user drive keeps its files. Leave empty on a
+		// fresh deployment. Applied once, the first start after it is set.
+		"DRIVE_PRIMARY_OWNER": "",
 		// Placeholders: put this deployment's values in wrangler.local.jsonc (git-ignored),
 		// which is merged over this file at build time. See wrangler.local.example.jsonc.
 		// Cloudflare Access: team domain and the audience tag of the "agentic-drive"
