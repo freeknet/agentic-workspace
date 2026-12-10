@@ -78,6 +78,19 @@ api.delete("/mailboxes/:id/devices", async (c) => {
 // ── Drive ─────────────────────────────────────────────────────────
 
 api.get("/drive/shares", async (c) => c.json({ shares: await c.env.DRIVE.shares() }));
-api.delete("/drive/shares/:token", async (c) => c.json({ revoked: await c.env.DRIVE.revokeShare(z.string().min(10).max(64).parse(c.req.param("token"))) }));
-api.post("/drive/empty-trash", async (c) => c.json({ deleted: await c.env.DRIVE.emptyTrash() }));
+
+// Drive has no audit log of its own, so the console records its destructive
+// Drive actions in Mail's shared audit log (MAIL.record), attributed to the
+// signed-in admin. revokeShare is recorded after it succeeds; emptyTrash is
+// recorded before (it is irreversible, and record() fails closed).
+api.delete("/drive/shares/:token", async (c) => {
+	const token = z.string().min(10).max(64).parse(c.req.param("token"));
+	const revoked = await c.env.DRIVE.revokeShare(token);
+	if (revoked) await c.env.MAIL.record({ action: "drive.share.revoke", target: token.slice(0, 12) }, actor(c));
+	return c.json({ revoked });
+});
+api.post("/drive/empty-trash", async (c) => {
+	await c.env.MAIL.record({ action: "drive.trash.empty", target: "drive" }, actor(c));
+	return c.json({ deleted: await c.env.DRIVE.emptyTrash() });
+});
 api.post("/drive/reindex", async (c) => c.json(await c.env.DRIVE.reindex()));

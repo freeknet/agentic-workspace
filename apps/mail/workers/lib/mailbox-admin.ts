@@ -43,13 +43,22 @@ export interface AuditEntry {
 
 const AUDIT_PREFIX = "audit/";
 
-export async function audit(env: Env, entry: Omit<AuditEntry, "at">) {
+/**
+ * Append one audit event. Best-effort by default (a transient R2 hiccup must
+ * not drop inbound mail on the delivery path). Pass `required` for sensitive
+ * admin actions: the write failure then throws, so the caller can refuse to
+ * apply an action it could not record. Entries use unique, time-ordered keys
+ * and are never overwritten; durable tamper-resistance (an append-only store
+ * outside this bucket) is tracked separately.
+ */
+export async function audit(env: Env, entry: Omit<AuditEntry, "at">, opts: { required?: boolean } = {}) {
 	const at = Date.now();
 	const key = `${AUDIT_PREFIX}${String(9_999_999_999_999 - at).padStart(13, "0")}-${crypto.randomUUID().slice(0, 8)}.json`;
 	try {
 		await env.BUCKET.put(key, JSON.stringify({ at, ...entry }), { httpMetadata: { contentType: "application/json" } });
 	} catch (e) {
 		console.error("Audit write failed:", (e as Error).message);
+		if (opts.required) throw new Error("[409] Could not record this action in the audit log, so it was not applied. Try again.");
 	}
 }
 
@@ -81,7 +90,7 @@ export async function createMailboxRecord(
 	if (opts.members?.length) finalSettings.access = { members: opts.members };
 	await env.BUCKET.put(`mailboxes/${email}.json`, JSON.stringify(finalSettings));
 	await env.MAILBOX.get(env.MAILBOX.idFromName(email)).getFolders();
-	await audit(env, { actor: opts.actor, action: "mailbox.create", target: email, detail: `via ${opts.via}` });
+	await audit(env, { actor: opts.actor, action: "mailbox.create", target: email, detail: opts.members?.length ? `via ${opts.via}; member ${opts.members.join(", ")}` : `via ${opts.via}`, }, { required: opts.via === "admin" });
 	return { id: email, email, name, settings: finalSettings };
 }
 
@@ -89,10 +98,13 @@ export async function createMailboxRecord(
 export async function deleteMailboxData(env: Env, mailboxId: string, actor = "unknown") {
 	const key = `mailboxes/${mailboxId}.json`;
 	if (!(await env.BUCKET.head(key))) throw new MailboxAdminError("Not found", 404);
+	// Record the intent before anything is destroyed: this is irreversible, so
+	// if the audit log can't be written we must not proceed (required: true).
+	await audit(env, { actor, action: "mailbox.delete", target: mailboxId, detail: "deleting mailbox and all its data" }, { required: true });
 	const stub = env.MAILBOX.get(env.MAILBOX.idFromName(mailboxId));
 	const emailIds = await stub.purge();
 	for (const id of emailIds) await deletePrefix(env.BUCKET, `attachments/${id}/`);
 	await deletePrefix(env.BUCKET, `raw/${mailboxId}/`);
 	await env.BUCKET.delete(key);
-	await audit(env, { actor, action: "mailbox.delete", target: mailboxId, detail: `${emailIds.length} emails deleted` });
+	await audit(env, { actor, action: "mailbox.delete.done", target: mailboxId, detail: `${emailIds.length} emails deleted` });
 }
