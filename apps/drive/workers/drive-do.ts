@@ -446,6 +446,10 @@ export class DriveDO extends DurableObject<Env> {
 		const now = Date.now();
 		for (const sub of this.subtree(id)) {
 			this.sql.exec("UPDATE items SET trashed_at = ?, trash_root = ? WHERE id = ? AND trashed_at IS NULL", now, id, sub);
+			// Revoke public links when a file goes to the trash. Otherwise the
+			// rows survive and restoring the file silently brings every old
+			// link back to life, defeating someone who trashed it to kill them.
+			this.sql.exec("DELETE FROM shares WHERE item_id = ?", sub);
 		}
 		return this.row(id)!;
 	}

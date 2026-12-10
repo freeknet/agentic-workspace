@@ -1,10 +1,33 @@
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 
-/** Markdown to safe HTML for the preview (no scripts, no event handlers). */
+/** Drop off-origin image sources so a crafted .md can't load tracking pixels or remote content. */
+function stripRemoteImages(node: Element): void {
+	if (typeof node.getAttribute !== "function") return;
+	const src = node.getAttribute("src");
+	if (src && /^\s*(?:https?:)?\/\//i.test(src)) node.removeAttribute("src");
+	if (node.hasAttribute("srcset")) node.removeAttribute("srcset");
+}
+
+/**
+ * Markdown to safe HTML for the preview. Beyond stripping scripts and event
+ * handlers, this also removes inline styles and form controls (so a crafted
+ * .md can't draw a convincing fake login form over the trusted Drive UI) and
+ * neutralises remote image sources (tracking pixels). data: and relative
+ * images are kept.
+ */
 export function markdownToHtml(md: string): string {
 	const html = marked.parse(md, { async: false, gfm: true, breaks: false }) as string;
-	return DOMPurify.sanitize(html, { USE_PROFILES: { html: true } });
+	DOMPurify.addHook("afterSanitizeAttributes", stripRemoteImages);
+	try {
+		return DOMPurify.sanitize(html, {
+			USE_PROFILES: { html: true },
+			FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select"],
+			FORBID_ATTR: ["style"],
+		});
+	} finally {
+		DOMPurify.removeHook("afterSanitizeAttributes");
+	}
 }
 
 /** A document's HTML as Markdown (headings, emphasis, links, lists, checklists, quotes, code, tables, images). */
