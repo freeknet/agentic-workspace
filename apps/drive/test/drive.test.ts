@@ -343,3 +343,33 @@ describe("editing and full-text search", () => {
 		expect((await call("PUT", `/api/files/${crypto.randomUUID()}/content`, "hi")).status).toBe(404);
 	});
 });
+
+describe("hardening", () => {
+	it("permanently revokes share links when a file is trashed (restore doesn't bring them back)", async () => {
+		const f = await upload("secret.txt", "classified");
+		const s = (await call("POST", `/api/files/${f.id}/shares`, {})).data;
+		expect((await call("GET", `/s/${s.token}/download`)).status).toBe(200);
+		await call("DELETE", `/api/files/${f.id}`); // to trash
+		expect((await call("GET", `/s/${s.token}/download`)).status).toBe(404);
+		await call("POST", `/api/files/${f.id}/restore`);
+		// The file is back, but its old public link must stay dead.
+		expect((await call("GET", `/s/${s.token}/download`)).status).toBe(404);
+		expect((await call("GET", `/api/files/${f.id}/shares`)).data.shares).toEqual([]);
+	});
+
+	it("serves scriptable types as downloads, not inline (allowlist)", async () => {
+		const svg = await upload("drawing.svg", "<svg xmlns='http://www.w3.org/2000/svg'><script>1</script></svg>", null, "image/svg+xml");
+		const html = await upload("page.html", "<h1>hi</h1>", null, "text/html");
+		const xsl = await upload("sheet.xsl", "<xsl/>", null, "application/foo+xml");
+		for (const item of [svg, html, xsl]) {
+			const res = await call("GET", `/api/files/${item.id}/content`);
+			expect(res.headers.get("content-disposition")).toMatch(/^attachment/);
+		}
+		// A safe raster image is still shown inline.
+		const png = await upload("pic.png", "\x89PNG\r\n", null, "image/png");
+		expect((await call("GET", `/api/files/${png.id}/content`)).headers.get("content-disposition")).toMatch(/^inline/);
+	});
+	// The frame-ancestors / X-Frame-Options guard is added in workers/app.ts,
+	// which the API-level test harness (test/worker-entry.ts) bypasses, so it
+	// isn't exercised here.
+});

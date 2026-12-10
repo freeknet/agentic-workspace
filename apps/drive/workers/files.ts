@@ -32,6 +32,11 @@ export async function beginUpload(env: Env, b: BeginUpload): Promise<BeginResult
 	if (!Number.isSafeInteger(b.size) || b.size < 0) throw new DriveError("Invalid size");
 	if (b.size > MAX_FILE_BYTES) throw new DriveError(`Files can be up to ${MAX_FILE_BYTES / 1024 ** 3} GB`, 413);
 	const drive = driveStub(env);
+	// Enforce the storage cap before starting the upload (copy and the editor
+	// already do; direct uploads must too, or the drive can be grown without
+	// limit). Best-effort against concurrent uploads, like the other checks.
+	const stats = await drive.stats();
+	if (stats.bytes + b.size > FREE_STORAGE_BYTES) throw new DriveError("Not enough storage left", 413);
 	const mime = cleanMime(b.mime);
 	const id = crypto.randomUUID();
 	const key = fileKey(id);
@@ -106,6 +111,8 @@ export async function putFile(
 	f: { parentId: string | null; name: string; size: number; mime?: string; body: ReadableStream<Uint8Array>; source?: string },
 ): Promise<Item> {
 	if (f.size > PART_SIZE) throw new DriveError("Too large for a single upload; use a multipart upload");
+	const stats = await driveStub(env).stats();
+	if (stats.bytes + f.size > FREE_STORAGE_BYTES) throw new DriveError("Not enough storage left", 413);
 	const mime = cleanMime(f.mime);
 	const key = fileKey(crypto.randomUUID());
 	const { readable, writable } = new FixedLengthStream(f.size);
@@ -163,8 +170,16 @@ export async function copyFile(env: Env, itemId: string): Promise<Item> {
 	}
 }
 
-/** Types a browser could run as a page; never served inline. */
-const ACTIVE = /^(text\/html|application\/xhtml\+xml|image\/svg\+xml|text\/xml|application\/xml|text\/javascript|application\/javascript)/;
+/**
+ * Types safe to show inline on this origin. Everything else — including
+ * HTML/XHTML, SVG, XML and XSL, and any unknown `application/*+xml` the
+ * uploader might label a file with — is served as a download. An allowlist is
+ * used rather than a denylist of "active" types so a novel scriptable type
+ * can't slip through by not being on the list. The uploader chooses the MIME
+ * type (including outside senders via Mail's "Save to Drive"), so this must
+ * not be trusted to be safe.
+ */
+const INLINE_OK = /^(image\/(png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon)|audio\/|video\/|application\/pdf|text\/plain)\s*(;|$)/i;
 
 function contentDisposition(kind: "inline" | "attachment", filename: string): string {
 	const ascii = filename.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
@@ -181,7 +196,7 @@ export async function serveFile(env: Env, item: Item, request: Request, opts: { 
 	const obj = await env.BUCKET.get(item.r2_key, { range: request.headers, onlyIf: request.headers });
 	if (!obj) return new Response("Not found", { status: 404 });
 	const mime = item.mime ?? "application/octet-stream";
-	const inline = !opts.download && !ACTIVE.test(mime);
+	const inline = !opts.download && INLINE_OK.test(mime);
 	const headers = new Headers({
 		"Content-Type": inline ? mime : mime.startsWith("text/") ? "text/plain; charset=utf-8" : mime,
 		"Content-Disposition": contentDisposition(inline ? "inline" : "attachment", downloadName(item)),

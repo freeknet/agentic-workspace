@@ -61,6 +61,20 @@ app.use("*", async (c, next) => {
 // the API is covered on its own too).
 app.use("*", sameOriginOnly);
 
+// Clickjacking: the app's own pages carry an Access session cookie, so no other
+// site may frame them (and trick a signed-in user into clicking "Empty trash"
+// or "Create link"). File and share-download responses set their own, stricter
+// CSP in serveFile, so leave any response that already has one untouched.
+app.use("*", async (c, next) => {
+	await next();
+	if (c.res.headers.has("Content-Security-Policy")) return;
+	// Hono finalizes response headers as immutable, so re-wrap to add the guard.
+	const res = new Response(c.res.body, c.res);
+	res.headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+	res.headers.set("X-Frame-Options", "DENY");
+	c.res = res;
+});
+
 app.route("/", share);
 app.route("/", api);
 
