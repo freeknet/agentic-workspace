@@ -28,7 +28,7 @@ import { sameOriginOnly } from "./lib/same-origin";
 import { mailboxAi } from "./lib/ai-meter";
 import { smartReplies, summarize } from "./lib/assist";
 import { createMailboxRecord, deleteMailboxData, MailboxAdminError, policyFor } from "./lib/mailbox-admin";
-import { canOpen, identityOf, openableMailboxes, readSettings } from "./lib/mailbox-access";
+import { canOpen, identityOf, mutateSettings, openableMailboxes, readSettings } from "./lib/mailbox-access";
 import { recipientMailbox } from "./lib/mailbox-policy";
 
 type AppContext = Context<MailboxContext>;
@@ -197,12 +197,17 @@ app.get("/api/v1/mailboxes/:mailboxId", async (c) => {
 app.put("/api/v1/mailboxes/:mailboxId", async (c) => {
 	const mailboxId = c.req.param("mailboxId")!;
 	const { settings } = z.object({ settings: MailboxSettingsSchema }).parse(await c.req.json());
-	const stored = await readSettings(c.env, mailboxId);
-	if (!stored || !canOpen(c.env, stored, identityOf(c.req.raw))) return c.json({ error: "Not found" }, 404);
-	// Who may open the mailbox is set from the admin console only: keep it.
-	const next = stored.access ? { ...settings, access: stored.access } : settings;
-	await c.env.BUCKET.put(`mailboxes/${mailboxId}.json`, JSON.stringify(next));
-	return c.json({ id: mailboxId, name: mailboxId, email: mailboxId, settings });
+	const who = identityOf(c.req.raw);
+	// Compare-and-swap: re-read `access` on each attempt and keep it, so this
+	// save can't revert a member change the admin console made concurrently.
+	// Who may open the mailbox is set from the admin console only, never here.
+	const written = await mutateSettings(c.env, mailboxId, (current) => {
+		if (!current || !canOpen(c.env, current, who)) return null;
+		return current.access ? { ...settings, access: current.access } : settings;
+	});
+	if (!written) return c.json({ error: "Not found" }, 404);
+	const { access: _access, ...out } = written;
+	return c.json({ id: mailboxId, name: mailboxId, email: mailboxId, settings: out });
 });
 
 app.delete("/api/v1/mailboxes/:mailboxId", async (c) => {

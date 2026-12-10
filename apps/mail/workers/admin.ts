@@ -8,7 +8,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { neuronsFor } from "../shared/ai-models";
 import { listMailboxes } from "./lib/email-helpers";
 import { audit, createMailboxRecord, deleteMailboxData, listAudit, MailboxAdminError, policyFor } from "./lib/mailbox-admin";
-import { membersOf, membersRequired } from "./lib/mailbox-access";
+import { membersOf, membersRequired, mutateSettings } from "./lib/mailbox-access";
 import { z } from "zod";
 import { MailboxSettingsSchema } from "./index";
 import type { MailAdminRpc } from "@agentic/contracts/admin";
@@ -127,7 +127,10 @@ export class MailAdmin extends WorkerEntrypoint<Env> implements MailAdminRpc {
 		// an unrecorded change is never applied.
 		const detail = settingsChangeDetail(stored, parsed.data as Settings);
 		await audit(this.env, { actor, action: "mailbox.settings", target: id, detail }, { required: true });
-		await this.env.BUCKET.put(`mailboxes/${id}.json`, JSON.stringify(stored.access ? { ...parsed.data, access: stored.access } : parsed.data));
+		// Compare-and-swap so a concurrent member change isn't clobbered: keep
+		// whatever `access` is current, not the value read above.
+		const saved = await mutateSettings(this.env, id, (current) => (current ? (current.access ? { ...parsed.data, access: current.access } : parsed.data) : null));
+		if (!saved) throw new Error("[404] Mailbox not found");
 		return parsed.data;
 	}
 
@@ -142,7 +145,9 @@ export class MailAdmin extends WorkerEntrypoint<Env> implements MailAdminRpc {
 		// Audit before applying (required): a change to who can read a mailbox
 		// must never happen without a record of the resulting member list.
 		await audit(this.env, { actor, action: "mailbox.members", target: id, detail }, { required: true });
-		await this.env.BUCKET.put(`mailboxes/${id}.json`, JSON.stringify({ ...stored, access: { members: unique } }));
+		// Compare-and-swap so a concurrent settings save isn't clobbered.
+		const saved = await mutateSettings(this.env, id, (current) => (current ? { ...current, access: { members: unique } } : null));
+		if (!saved) throw new Error("[404] Mailbox not found");
 		return unique;
 	}
 
@@ -165,6 +170,9 @@ export class MailAdmin extends WorkerEntrypoint<Env> implements MailAdminRpc {
 
 	/** Signs a device out of new-mail notifications. */
 	async removeDevice(id: string, endpoint: string, actor = "admin") {
+		// Confirm the mailbox exists first, so a stray id can't spin up an empty
+		// Durable Object and write an audit entry for a mailbox that isn't there.
+		if (!(await this.#settings(id))) throw new Error("[404] Mailbox not found");
 		await this.#stub(id).deletePushSubscription(endpoint);
 		await audit(this.env, { actor, action: "device.remove", target: id, detail: endpointHost(endpoint) }, { required: true });
 		return true;
