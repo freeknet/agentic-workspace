@@ -134,7 +134,8 @@ export function MonthView({ month, days, cols, occurrences, tasks, onOpenDay }: 
 								);
 							})}
 							{spans.map((s) => {
-								const many = overflow(s.startCol) || (s.endCol !== s.startCol && overflow(s.endCol));
+								// The last lane gives way to "N more" if any day the bar covers overflows.
+								const many = Array.from({ length: s.endCol - s.startCol + 1 }, (_, i) => s.startCol + i).some(overflow);
 								if (s.lane >= fit || (many && s.lane === fit - 1)) return null;
 								const style = { position: "absolute", top: HEAD + s.lane * LANE, left: `calc(${(s.startCol / cols) * 100}% + 2px)`, width: `calc(${((s.endCol - s.startCol + 1) / cols) * 100}% - 5px)` } as const;
 								if (s.item.task) {
@@ -164,7 +165,7 @@ export function MonthView({ month, days, cols, occurrences, tasks, onOpenDay }: 
 				})}
 			</Box>
 			{more && (
-				<Popover open anchorEl={more.anchor} onClose={() => setMore(null)} anchorOrigin={{ vertical: "center", horizontal: "center" }} transformOrigin={{ vertical: "center", horizontal: "center" }} slotProps={{ paper: { sx: { width: 240, p: 1.5, borderRadius: 3 } } }}>
+				<Popover open anchorEl={more.anchor} onClose={() => setMore(null)} anchorOrigin={{ vertical: "center", horizontal: "center" }} transformOrigin={{ vertical: "center", horizontal: "center" }} slotProps={{ paper: { role: "dialog", "aria-label": "More events", sx: { width: 240, p: 1.5, borderRadius: 3 } } }}>
 					<Stack spacing={0.25}>
 						<ButtonBase
 							onClick={() => {

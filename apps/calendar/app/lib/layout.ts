@@ -30,12 +30,23 @@ export function layoutSpans<T extends { firstDay: Date; lastDay: Date }>(items: 
 export type Placed = { occ: Occ; top: number; bottom: number; col: number; cols: number; span: number };
 
 /**
+ * Minutes on the day's wall clock (0–1440) at instant `t`. The grid always
+ * draws 24 hours, so on a DST-change day elapsed minutes would be an hour off.
+ */
+export function clockMinutes(t: number, dayStart: number, dayEnd: number): number {
+	if (t <= dayStart) return 0;
+	if (t >= dayEnd) return 1440;
+	const d = new Date(t);
+	return d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60;
+}
+
+/**
  * Timed occurrences within one day, in minutes from its midnight: overlapping
  * ones share the width in columns, and each widens into free columns to its right.
  */
 export function layoutDay(occs: Occ[], dayStart: number, dayEnd: number): Placed[] {
 	const items = occs
-		.map((occ) => ({ occ, top: Math.max(0, (occ.start - dayStart) / 60_000), bottom: Math.min((dayEnd - dayStart) / 60_000, (occ.end - dayStart) / 60_000) }))
+		.map((occ) => ({ occ, top: clockMinutes(occ.start, dayStart, dayEnd), bottom: clockMinutes(occ.end, dayStart, dayEnd) }))
 		.map((x) => ({ ...x, bottom: Math.max(x.bottom, x.top + 20) }))
 		.sort((a, b) => a.top - b.top || b.bottom - a.bottom);
 	const out: Placed[] = [];

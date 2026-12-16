@@ -14,7 +14,7 @@ import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Typography from "@mui/material/Typography";
 import { useState } from "react";
-import { addDays, dayKey, dayKeyToUtc, isDayKey, parseDayKey } from "shared/dates";
+import { addDays, dayKey, dayKeyToUtc, isDayKey, parseDayKey, utcDayKey } from "shared/dates";
 import { type Freq, formatRule, parseRule, type Rule } from "shared/recurrence";
 import { describe, describeRule, isLastOfMonth, nthOfMonth, weekdayName } from "~/lib/format";
 
@@ -93,7 +93,7 @@ function CustomRepeat({ initial, start, allDay, onClose, onSave }: { initial: Ru
 	const [days, setDays] = useState<number[]>(initial.byDay?.length ? initial.byDay : [start.getDay()]);
 	const [monthly, setMonthly] = useState<"day" | "nth">(initial.nth ? "nth" : "day");
 	const [ends, setEnds] = useState<"never" | "on" | "after">(initial.count ? "after" : initial.until !== undefined ? "on" : "never");
-	const [until, setUntil] = useState(initial.until !== undefined ? dayKey(new Date(initial.until)) : dayKey(addDays(start, 90)));
+	const [until, setUntil] = useState(initial.until !== undefined ? (allDay ? utcDayKey(initial.until) : dayKey(new Date(initial.until))) : dayKey(addDays(start, 90)));
 	const [count, setCount] = useState(String(initial.count ?? 10));
 	const n = Number(interval);
 	const valid = Number.isInteger(n) && n >= 1 && n <= 999 && (ends !== "after" || (Number(count) >= 1 && Number(count) <= 5000)) && (ends !== "on" || isDayKey(until)) && (freq !== "WEEKLY" || days.length > 0);

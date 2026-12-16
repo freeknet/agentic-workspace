@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DAY_MS, zonedToUtc } from "../shared/dates";
-import { endBefore, expand, formatRule, parseRule, seriesEnd } from "../shared/recurrence";
+import { endBefore, expand, formatRule, parseRule, ruleFrom, seriesEnd } from "../shared/recurrence";
 
 const H = 3_600_000;
 const day = (y: number, m: number, d: number) => Date.UTC(y, m - 1, d);
@@ -85,5 +85,38 @@ describe("zonedToUtc", () => {
 		expect(zonedToUtc(2027, 1, 15, 9, 0, 0, "America/Chicago")).toBe(Date.UTC(2027, 0, 15, 15));
 		expect(zonedToUtc(2027, 7, 15, 9, 0, 0, "America/Chicago")).toBe(Date.UTC(2027, 6, 15, 14));
 		expect(zonedToUtc(2027, 7, 15, 9, 0, 0, "Not/AZone")).toBe(Date.UTC(2027, 6, 15, 9));
+	});
+});
+
+describe("review fixes", () => {
+	it("bounds a COUNT series for browsers whose clock shows another day", () => {
+		// Jan 31 20:00 in Los Angeles is Feb 1 in UTC: stepped on day 31 the series runs into September.
+		const ev = { start: Date.UTC(2024, 1, 1, 4), end: Date.UTC(2024, 1, 1, 5), all_day: 0, rrule: "FREQ=MONTHLY;COUNT=12" };
+		expect(seriesEnd(ev)).toBeGreaterThanOrEqual(Date.UTC(2025, 7, 31));
+	});
+
+	it("gives the new half of a split COUNT series only what was left", () => {
+		const start = day(2027, 1, 1) + 9 * H;
+		expect(ruleFrom("FREQ=DAILY;COUNT=10", start, start + 3 * DAY_MS, false)).toBe("FREQ=DAILY;COUNT=7");
+		expect(ruleFrom("FREQ=WEEKLY;BYDAY=MO", start, start + 7 * DAY_MS, false)).toBe("FREQ=WEEKLY;BYDAY=MO");
+	});
+
+	it("uses WKST to pair days in every-other-week rules", () => {
+		// Sunday Jan 3 2027 with WKST=SU: Sun and Mon of the same week, then two weeks on.
+		const ev = { start: day(2027, 1, 3) + 9 * H, end: day(2027, 1, 3) + 10 * H, all_day: 0, rrule: "FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,MO;WKST=SU" };
+		expect(keys(expand(ev, day(2027, 1, 1), day(2027, 1, 25)))).toEqual(["2027-01-03", "2027-01-04", "2027-01-17", "2027-01-18"]);
+		expect(formatRule(parseRule(ev.rrule) as NonNullable<ReturnType<typeof parseRule>>, false)).toContain("WKST=SU");
+	});
+
+	it("checks BYMONTH against the start's month when it is known", () => {
+		expect(parseRule("FREQ=YEARLY;BYMONTH=3", undefined, 1)).toBeNull();
+		expect(parseRule("FREQ=YEARLY;BYMONTH=3", undefined, 3)).not.toBeNull();
+	});
+
+	it("reads a time skipped by DST with the offset from before", () => {
+		// 2:30 on Mar 14 2027 doesn't exist in New York; RFC 5545 makes it 3:30 EDT.
+		expect(zonedToUtc(2027, 3, 14, 2, 30, 0, "America/New_York")).toBe(Date.UTC(2027, 2, 14, 7, 30));
+		// 1:30 on Nov 7 2027 happens twice; the first (EDT) wins.
+		expect(zonedToUtc(2027, 11, 7, 1, 30, 0, "America/New_York")).toBe(Date.UTC(2027, 10, 7, 5, 30));
 	});
 });

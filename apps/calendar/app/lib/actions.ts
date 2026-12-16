@@ -3,7 +3,7 @@
  * repeating series can apply (this one, this and following, all).
  */
 import type { QueryClient } from "@tanstack/react-query";
-import { endBefore } from "shared/recurrence";
+import { endBefore, formatRule, parseRule, ruleFrom } from "shared/recurrence";
 import { api, type CalendarEvent, type EventInput, type Task, type TaskPatch } from "./api";
 import type { Occ } from "./occurrences";
 import { chooseScope, type Scope, toast, toastError } from "./ui";
@@ -38,6 +38,46 @@ export async function createEvent(qc: QueryClient, input: EventInput) {
 	return ev;
 }
 
+type Ymd = { y: number; m: number; d: number };
+
+/** The calendar day of an instant: UTC for all-day times, local otherwise. */
+function ymd(ms: number, allDay: boolean): Ymd {
+	const x = new Date(ms);
+	return allDay ? { y: x.getUTCFullYear(), m: x.getUTCMonth(), d: x.getUTCDate() } : { y: x.getFullYear(), m: x.getMonth(), d: x.getDate() };
+}
+
+function dayDiff(a: Ymd, b: Ymd): number {
+	return Math.round((Date.UTC(b.y, b.m, b.d) - Date.UTC(a.y, a.m, a.d)) / 86_400_000);
+}
+
+/**
+ * Moves series times (the start, removed dates) the way one occurrence moved
+ * from `from` to `to`: by whole calendar days, landing at `to`'s clock time.
+ * Adding milliseconds instead would be an hour off across a DST change.
+ */
+function wallShift(from: number, fromAllDay: boolean, to: number, toAllDay: boolean) {
+	const days = dayDiff(ymd(from, fromAllDay), ymd(to, toAllDay));
+	const clock = new Date(to);
+	return {
+		days,
+		map(x: number): number {
+			const p = ymd(x, fromAllDay);
+			if (toAllDay) return Date.UTC(p.y, p.m, p.d + days);
+			return new Date(p.y, p.m, p.d + days, clock.getHours(), clock.getMinutes(), clock.getSeconds()).getTime();
+		},
+	};
+}
+
+/** A rule's weekdays moved by `days` (a weekly MO,WE dragged a day later becomes TU,TH). */
+function shiftWeekdays(rrule: string, days: number, allDay: boolean): string {
+	const shift = ((days % 7) + 7) % 7;
+	const rule = parseRule(rrule);
+	if (!rule || shift === 0 || (!rule.byDay && !rule.nth)) return rrule;
+	if (rule.byDay) rule.byDay = rule.byDay.map((d) => (d + shift) % 7).sort((a, b) => a - b);
+	if (rule.nth) rule.nth = { ...rule.nth, day: (rule.nth.day + shift) % 7 };
+	return formatRule(rule, allDay);
+}
+
 /**
  * Apply `input` (the edited values of occurrence `occ`) to the event or series.
  * Returns false if the person backed out of the "which events?" question.
@@ -57,20 +97,34 @@ export async function saveOccurrence(qc: QueryClient, occ: Occ, input: EventInpu
 	if (s === "this") {
 		await api.skipOccurrence(ev.id, occ.key);
 		await api.createEvent({ ...input, rrule: null, exdates: [] });
-	} else if (s === "following" && cut) {
-		await api.updateEvent(ev.id, { rrule: cut });
-		await api.createEvent({ ...input, exdates: [] });
 	} else {
-		// All events (or "following" from the first one): shift the whole series
-		// by however far this occurrence moved, keeping removed dates in step.
-		const delta = input.start - occ.start;
+		const shift = wallShift(occ.start, allDay, input.start, input.all_day);
 		const sameKind = input.all_day === allDay;
-		await api.updateEvent(ev.id, {
-			...input,
-			start: ev.start + delta,
-			end: ev.start + delta + (input.end - input.start),
-			exdates: sameKind && input.rrule === ev.rrule ? ev.exdates.map((x) => x + delta) : [],
-		});
+		// An unchanged rule follows the move to another weekday; an edited one is taken as set.
+		const keepRule = input.rrule === ev.rrule;
+		const moveRule = (r: string | null | undefined) => (r && keepRule ? shiftWeekdays(r, shift.days, input.all_day) : (r ?? null));
+		if (s === "following" && cut) {
+			// The new series starts here, with the rest of the count and the
+			// removed dates that are still to come.
+			const rest = keepRule && ev.rrule ? ruleFrom(ev.rrule, ev.start, occ.key, allDay) : input.rrule;
+			await api.updateEvent(ev.id, { rrule: cut });
+			await api.createEvent({
+				...input,
+				rrule: moveRule(rest),
+				exdates: sameKind && keepRule ? ev.exdates.filter((x) => x > occ.key).map(shift.map) : [],
+			});
+		} else {
+			// All events (or "following" from the first one): shift the whole series
+			// by however far this occurrence moved, keeping removed dates in step.
+			const start = shift.map(ev.start);
+			await api.updateEvent(ev.id, {
+				...input,
+				rrule: moveRule(input.rrule),
+				start,
+				end: start + (input.end - input.start),
+				exdates: sameKind && keepRule ? ev.exdates.map(shift.map) : [],
+			});
+		}
 	}
 	await refreshEvents(qc);
 	toast(s === "this" ? "Event saved" : "Events saved", s === "all" || (s === "following" && !cut) ? { undo: () => restore(qc, ev) } : {});
@@ -160,7 +214,7 @@ export async function deleteTask(qc: QueryClient, task: Task) {
 		toast("Task deleted", {
 			undo: async () => {
 				const t = await api.createTask({ list_id: task.list_id, title: task.title, notes: task.notes, due: task.due, starred: !!task.starred }).catch(toastError);
-				if (t && task.completed_at) await api.updateTask(t.id, { completed: true }).catch(() => {});
+				if (t) await api.updateTask(t.id, { position: task.position, ...(task.completed_at ? { completed: true } : {}) }).catch(() => {});
 				await refreshTasks(qc);
 			},
 		});

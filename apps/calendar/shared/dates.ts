@@ -72,24 +72,38 @@ export function daysBetween(a: Date, b: Date): number {
 	return Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) - Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / DAY_MS);
 }
 
+/** Whether `timeZone` is an IANA zone this runtime knows. */
+export function isTimeZone(timeZone: string): boolean {
+	try {
+		new Intl.DateTimeFormat("en-US", { timeZone });
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 /**
  * The instant (ms) at which the wall clock in `timeZone` shows the given
- * local time. Used to import iCalendar times written with a TZID.
+ * local time. Used to import iCalendar times written with a TZID. A time that
+ * happens twice (DST ends) is the first one; a time skipped when DST starts is
+ * read with the offset from before the change, as RFC 5545 says.
  */
 export function zonedToUtc(y: number, mo: number, d: number, h: number, mi: number, s: number, timeZone: string): number {
-	const guess = Date.UTC(y, mo - 1, d, h, mi, s);
+	const wall = Date.UTC(y, mo - 1, d, h, mi, s);
 	let fmt: Intl.DateTimeFormat;
 	try {
 		fmt = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 	} catch {
-		return guess;
+		return wall;
 	}
 	const offsetAt = (t: number) => {
 		const p = Object.fromEntries(fmt.formatToParts(new Date(t)).map((x) => [x.type, x.value]));
 		return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour) % 24, Number(p.minute), Number(p.second)) - t;
 	};
-	// Two passes settle the offset, also next to a DST change.
-	let t = guess - offsetAt(guess);
-	t = guess - offsetAt(t);
-	return t;
+	// Offsets a day either side; DST changes are months apart, so at most one lies between.
+	const before = wall - offsetAt(wall - DAY_MS);
+	const after = wall - offsetAt(wall + DAY_MS);
+	const fits = (t: number) => t + offsetAt(t) === wall;
+	const ok = [before, after].filter(fits);
+	return ok.length ? Math.min(...ok) : before;
 }

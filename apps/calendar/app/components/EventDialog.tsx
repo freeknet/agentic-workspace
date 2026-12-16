@@ -139,7 +139,7 @@ function EventForm({ draft }: { draft: Draft }) {
 	};
 
 	const save = async () => {
-		if (!times || invalid || !calendarId) return;
+		if (busy || !times || invalid || !calendarId) return;
 		const input: EventInput = {
 			calendar_id: calendarId,
 			title: f.title.trim(),
@@ -198,7 +198,7 @@ function EventForm({ draft }: { draft: Draft }) {
 						value={f.title}
 						onChange={(e) => set("title", e.target.value)}
 						onKeyDown={(e) => {
-							if (e.key === "Enter" && !e.shiftKey) {
+							if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
 								e.preventDefault();
 								void save();
 							}
@@ -216,7 +216,7 @@ function EventForm({ draft }: { draft: Draft }) {
 							</Stack>
 							{invalid && (
 								<Typography variant="caption" color="error">
-									The event ends before it starts.
+									{times ? "The event ends before it starts." : "Pick a start and end date."}
 								</Typography>
 							)}
 							<Stack direction="row" spacing={2} sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 1 }}>
@@ -230,7 +230,8 @@ function EventForm({ draft }: { draft: Draft }) {
 													// A timed event that crosses midnight keeps its days; a same-day one stays one day.
 													const next = { ...cur, allDay };
 													if (!allDay && cur.startDay === cur.endDay && cur.startTime >= cur.endTime) {
-														next.endTime = cur.startTime === "23:00" ? "23:59" : `${String(Math.min(23, Number(cur.startTime.slice(0, 2)) + 1)).padStart(2, "0")}${cur.startTime.slice(2)}`;
+														const h = Number(cur.startTime.slice(0, 2));
+														next.endTime = h >= 23 ? "23:59" : `${String(h + 1).padStart(2, "0")}${cur.startTime.slice(2)}`;
 													}
 													return next;
 												});

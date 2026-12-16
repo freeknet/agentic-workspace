@@ -81,14 +81,15 @@ api.post("/calendars/:id/import", async (c) => {
 	const calendarId = id.parse(c.req.param("id"));
 	const length = Number(c.req.header("content-length") ?? 0);
 	if (length > MAX_IMPORT_BYTES) return c.json({ error: "That file is too big (5 MB at most)" }, 413);
-	const text = await c.req.text();
-	if (text.length > MAX_IMPORT_BYTES) return c.json({ error: "That file is too big (5 MB at most)" }, 413);
+	const body = await c.req.arrayBuffer();
+	if (body.byteLength > MAX_IMPORT_BYTES) return c.json({ error: "That file is too big (5 MB at most)" }, 413);
+	const text = new TextDecoder().decode(body);
 	if (!/BEGIN:VCALENDAR/i.test(text)) return c.json({ error: "That isn't an iCalendar (.ics) file" }, 400);
 	const tz = z.string().max(64).optional().parse(c.req.query("tz")) || "UTC";
 	const parsed = parseIcs(text, tz);
 	if (parsed.events.length > MAX_IMPORT_EVENTS) return c.json({ error: `That file has more than ${MAX_IMPORT_EVENTS} events` }, 413);
 	const r = await store(c).importEvents(calendarId, parsed.events);
-	return c.json({ ...r, skipped: parsed.skipped, simplified: parsed.simplified, name: parsed.name });
+	return c.json({ ...r, skipped: parsed.skipped + r.skipped, simplified: parsed.simplified, name: parsed.name });
 });
 
 // ── events ─────────────────────────────────────────────────────────
@@ -174,7 +175,7 @@ api.patch("/tasks/:id", async (c) => {
 			due: dayKey.nullable().optional(),
 			completed: z.boolean().optional(),
 			starred: z.boolean().optional(),
-			position: z.number().finite().optional(),
+			position: z.number().min(-1e12).max(1e12).optional(),
 		}),
 	);
 	return c.json(await store(c).updateTask(id.parse(c.req.param("id")), b));

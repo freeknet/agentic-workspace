@@ -149,7 +149,7 @@ export function TimeGrid({ days, occurrences, tasks, onOpenDay }: { days: Date[]
 	};
 
 	const today = new Date();
-	const nowMin = (now - new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) / 60_000;
+	const nowMin = new Date(now).getHours() * 60 + new Date(now).getMinutes();
 	const weekend = (d: Date) => d.getDay() === 0 || d.getDay() === 6;
 
 	return (

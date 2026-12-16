@@ -94,6 +94,20 @@ export type TaskPatch = Partial<{ list_id: string; title: string; notes: string;
 const MAX_CALENDARS = 50;
 const MAX_LISTS = 50;
 const MAX_EXDATES = 1000;
+const MAX_EVENTS = 50_000;
+const MAX_TASKS = 50_000;
+/** The API's accepted range for instants (1900 to 2200). */
+const MIN_INSTANT = Date.UTC(1900, 0, 1);
+const MAX_INSTANT = Date.UTC(2200, 0, 1);
+
+/** Whether checkEvent would accept an imported event (rule and calendar aside). */
+function importable(e: EventInput): boolean {
+	if (!Number.isFinite(e.start) || !Number.isFinite(e.end) || e.end < e.start) return false;
+	if (e.start < MIN_INSTANT || e.end > MAX_INSTANT) return false;
+	if (e.all_day && (e.start % DAY_MS !== 0 || e.end % DAY_MS !== 0 || e.end === e.start)) return false;
+	if (e.rrule && !parseRule(e.rrule)) return false;
+	return (e.exdates?.length ?? 0) <= MAX_EXDATES;
+}
 
 function toEvent(r: EventRow): CalendarEvent {
 	const { series_end: _s, exdates, ...rest } = r;
@@ -210,13 +224,19 @@ export class CalendarDO extends DurableObject<Env> {
 	private checkEvent(e: EventInput) {
 		this.calendar(e.calendar_id);
 		if (e.end < e.start) throw new CalendarError("The event ends before it starts");
+		if (e.start < MIN_INSTANT || e.end > MAX_INSTANT) throw new CalendarError("Events must fall between 1900 and 2200");
 		if (e.all_day && (e.start % DAY_MS !== 0 || e.end % DAY_MS !== 0 || e.end === e.start)) throw new CalendarError("All-day events run from midnight to midnight (UTC days)");
 		if (e.rrule && !parseRule(e.rrule)) throw new CalendarError("That repeat rule isn't supported");
 		if ((e.exdates?.length ?? 0) > MAX_EXDATES) throw new CalendarError("Too many removed occurrences");
 	}
 
-	createEvent(e: EventInput, uid?: string): CalendarEvent {
+	private count(table: "events" | "tasks"): number {
+		return this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`).one().n;
+	}
+
+	createEvent(e: EventInput, uid?: string, capChecked = false): CalendarEvent {
 		this.checkEvent(e);
+		if (!capChecked && this.count("events") >= MAX_EVENTS) throw new CalendarError(`You can have up to ${MAX_EVENTS.toLocaleString("en-US")} events`, 409);
 		const id = crypto.randomUUID();
 		const now = Date.now();
 		const rrule = e.rrule || null;
@@ -306,26 +326,32 @@ export class CalendarDO extends DurableObject<Env> {
 	}
 
 	/** Import parsed .ics events; an event whose UID is already in the calendar is updated. */
-	importEvents(calendarId: string, events: IcsEvent[]): { created: number; updated: number } {
+	importEvents(calendarId: string, events: IcsEvent[]): { created: number; updated: number; skipped: number } {
 		this.calendar(calendarId);
 		let created = 0;
 		let updated = 0;
+		let skipped = 0;
+		let room = MAX_EVENTS - this.count("events");
 		this.ctx.storage.transactionSync(() => {
 			for (const e of events) {
 				const input: EventInput = { calendar_id: calendarId, title: e.title, description: e.description, location: e.location, all_day: !!e.all_day, start: e.start, end: e.end, rrule: e.rrule, exdates: e.exdates };
 				// Skip what checkEvent would refuse instead of failing the whole file.
-				if (input.end < input.start || (input.all_day && (input.start % DAY_MS || input.end % DAY_MS))) continue;
+				if (!importable(input)) {
+					skipped++;
+					continue;
+				}
 				const existing = this.sql.exec<{ id: string }>("SELECT id FROM events WHERE calendar_id = ? AND uid = ?", calendarId, e.uid).toArray()[0];
 				if (existing) {
 					this.updateEvent(existing.id, input);
 					updated++;
 				} else {
-					this.createEvent(input, e.uid);
+					if (room-- <= 0) throw new CalendarError(`You can have up to ${MAX_EVENTS.toLocaleString("en-US")} events`, 409);
+					this.createEvent(input, e.uid, true);
 					created++;
 				}
 			}
 		});
-		return { created, updated };
+		return { created, updated, skipped };
 	}
 
 	// ── task lists ─────────────────────────────────────────────────
@@ -369,7 +395,7 @@ export class CalendarDO extends DurableObject<Env> {
 
 	/** Open tasks in list order, then completed ones, newest first. */
 	listTasks(listId?: string): Task[] {
-		const order = "ORDER BY completed_at IS NOT NULL, CASE WHEN completed_at IS NULL THEN position END, completed_at DESC";
+		const order = "ORDER BY completed_at IS NOT NULL, CASE WHEN completed_at IS NULL THEN position END, completed_at DESC, created_at DESC, id";
 		if (listId) {
 			this.taskList(listId);
 			return this.sql.exec<Task>(`SELECT * FROM tasks WHERE list_id = ? ${order} LIMIT 5000`, listId).toArray();
@@ -390,6 +416,7 @@ export class CalendarDO extends DurableObject<Env> {
 
 	createTask(t: TaskInput): Task {
 		this.taskList(t.list_id);
+		if (this.count("tasks") >= MAX_TASKS) throw new CalendarError(`You can have up to ${MAX_TASKS.toLocaleString("en-US")} tasks`, 409);
 		const id = crypto.randomUUID();
 		const now = Date.now();
 		// New tasks go on top, as in Google Tasks.

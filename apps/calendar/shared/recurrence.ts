@@ -7,6 +7,8 @@
  *   BYDAY=MO,WE,FR       (WEEKLY: which weekdays)
  *   BYDAY=2TU / -1FR     (MONTHLY: the nth weekday of the month, one entry)
  *   BYMONTHDAY=n         (MONTHLY/YEARLY: only when it equals the start's day)
+ *   BYMONTH=n            (YEARLY: only when it equals the start's month)
+ *   WKST=SU|MO|...       (which day starts a week, for WEEKLY with INTERVAL > 1)
  *   COUNT=n | UNTIL=...
  *
  * Anything else makes parseRule return null. Timed series repeat at the same
@@ -29,6 +31,8 @@ export type Rule = {
 	count?: number;
 	/** Last allowed occurrence start (ms, inclusive). */
 	until?: number;
+	/** First day of the week, 0 = Sunday … 6 = Saturday (default Monday). */
+	wkst?: number;
 };
 
 const DAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
@@ -48,7 +52,7 @@ function fmtUntil(ms: number, allDay: boolean): string {
 }
 
 /** Parse an RRULE value (with or without the "RRULE:" prefix); null if unsupported. */
-export function parseRule(s: string | null | undefined, startDay?: number): Rule | null {
+export function parseRule(s: string | null | undefined, startDay?: number, startMonth?: number): Rule | null {
 	if (!s) return null;
 	const parts = new Map<string, string>();
 	for (const p of s.replace(/^RRULE:/i, "").split(";")) {
@@ -63,8 +67,13 @@ export function parseRule(s: string | null | undefined, startDay?: number): Rule
 	for (const [k, v] of parts) {
 		switch (k) {
 			case "FREQ":
-			case "WKST":
 				break;
+			case "WKST": {
+				const d = DAYS.indexOf(v);
+				if (d < 0) return null;
+				if (d !== 1) rule.wkst = d;
+				break;
+			}
 			case "INTERVAL": {
 				const n = Number(v);
 				if (!Number.isInteger(n) || n < 1 || n > 999) return null;
@@ -102,8 +111,8 @@ export function parseRule(s: string | null | undefined, startDay?: number): Rule
 				if ((freq !== "MONTHLY" && freq !== "YEARLY") || startDay === undefined || Number(v) !== startDay) return null;
 				break;
 			case "BYMONTH":
-				// Same for YEARLY's own month, which the caller can't easily check; accept a single value.
-				if (freq !== "YEARLY" || v.includes(",")) return null;
+				// Same for YEARLY's own month (1–12). Unchecked when the caller doesn't know it.
+				if (freq !== "YEARLY" || !/^\d{1,2}$/.test(v) || (startMonth !== undefined && Number(v) !== startMonth)) return null;
 				break;
 			default:
 				return null;
@@ -118,6 +127,7 @@ export function formatRule(rule: Rule, allDay: boolean): string {
 	if (rule.interval > 1) out.push(`INTERVAL=${rule.interval}`);
 	if (rule.byDay?.length) out.push(`BYDAY=${rule.byDay.map((d) => DAYS[d]).join(",")}`);
 	if (rule.nth) out.push(`BYDAY=${rule.nth.n}${DAYS[rule.nth.day]}`);
+	if (rule.wkst !== undefined && rule.wkst !== 1 && rule.freq === "WEEKLY" && rule.interval > 1) out.push(`WKST=${DAYS[rule.wkst]}`);
 	if (rule.count) out.push(`COUNT=${rule.count}`);
 	else if (rule.until !== undefined) out.push(`UNTIL=${fmtUntil(rule.until, allDay)}`);
 	return out.join(";");
@@ -155,12 +165,15 @@ function* candidates(rule: Rule, start: number, utc: boolean): Generator<number>
 			for (let i = 0; ; i++) yield c.make(p.y, p.m, p.d + i * step, p);
 		case "WEEKLY": {
 			const days = rule.byDay?.length ? rule.byDay : [p.dow];
-			// Weeks start on Monday (RFC 5545's default WKST).
-			const order = [...days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
-			const monday = p.d - ((p.dow + 6) % 7);
+			// Weeks start on WKST (Monday unless the rule says otherwise); it
+			// decides which days share a week when INTERVAL skips weeks.
+			const ws = rule.wkst ?? 1;
+			const pos = (d: number) => (d - ws + 7) % 7;
+			const order = [...days].sort((a, b) => pos(a) - pos(b));
+			const weekStart = p.d - pos(p.dow);
 			for (let w = 0; ; w++) {
 				for (const day of order) {
-					const t = c.make(p.y, p.m, monday + w * 7 * step + ((day + 6) % 7), p);
+					const t = c.make(p.y, p.m, weekStart + w * 7 * step + pos(day), p);
 					if (t >= start) yield t;
 				}
 			}
@@ -222,10 +235,27 @@ export function expand(ev: SeriesLike, from: number, to: number): Occurrence[] {
 	return out;
 }
 
+const HOUR_MS = 3_600_000;
+
+/** The start of the series' last occurrence when stepped on a UTC clock. */
+function lastByCount(rule: Rule & { count: number }, start: number): number {
+	let last = start;
+	let n = 0;
+	for (const t of candidates(rule, start, true)) {
+		last = t;
+		if (++n >= rule.count) break;
+	}
+	return last;
+}
+
 /**
  * When the series' last occurrence ends, or null if it never stops. Used by
- * the Worker to find events that might touch a date range; it runs in UTC, so
- * callers allow a day of slack for wall-clock stepping.
+ * the Worker to find events that might touch a date range. It runs in UTC,
+ * while browsers step timed series on their own clock, where the start may
+ * fall on the day before or after (a monthly series on the 31st in Los
+ * Angeles is on the 1st in UTC). So a COUNT series is also stepped as if the
+ * clock were 14 hours behind and ahead, and the latest end wins; a day of
+ * slack covers DST.
  */
 export function seriesEnd(ev: SeriesLike): number | null {
 	const rule = parseRule(ev.rrule);
@@ -233,12 +263,9 @@ export function seriesEnd(ev: SeriesLike): number | null {
 	const dur = Math.max(0, ev.end - ev.start);
 	if (rule.until !== undefined) return rule.until + dur + DAY_MS;
 	if (!rule.count) return null;
-	let last = ev.start;
-	let n = 0;
-	for (const t of candidates(rule, ev.start, !!ev.all_day)) {
-		last = t;
-		if (++n >= rule.count) break;
-	}
+	const counted = rule as Rule & { count: number };
+	const shifts = ev.all_day ? [0] : [-14 * HOUR_MS, 0, 14 * HOUR_MS];
+	const last = Math.max(...shifts.map((off) => lastByCount(counted, ev.start + off) - off));
 	return last + dur + DAY_MS;
 }
 
@@ -252,6 +279,24 @@ export function endBefore(rrule: string, seriesStart: number, occurrenceStart: n
 	if (!rule || occurrenceStart <= seriesStart) return null;
 	const { count: _c, ...rest } = rule;
 	return formatRule({ ...rest, until: occurrenceStart - (allDay ? DAY_MS : 1000) }, allDay);
+}
+
+/**
+ * The rule for the new series that a "this and following" edit starts at
+ * `occurrenceStart`. A COUNT rule keeps only the occurrences that were still
+ * to come (removed ones count, as RFC 5545 has it), so the two halves add up
+ * to the original. Timed series are stepped on the local clock, as `expand`
+ * does in the browser.
+ */
+export function ruleFrom(rrule: string, seriesStart: number, occurrenceStart: number, allDay: boolean): string {
+	const rule = parseRule(rrule);
+	if (!rule?.count) return rrule;
+	let used = 0;
+	for (const t of candidates(rule, seriesStart, allDay)) {
+		if (t >= occurrenceStart || used >= rule.count) break;
+		used++;
+	}
+	return formatRule({ ...rule, count: Math.max(1, rule.count - used) }, allDay);
 }
 
 export const WEEKDAY_CODES = DAYS;

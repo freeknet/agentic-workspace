@@ -68,7 +68,7 @@ export default function CalendarRoute() {
 	return (
 		<Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", bgcolor: "background.paper", borderRadius: { md: 4 }, overflow: "hidden" }}>
 			<Stack direction="row" spacing={1} sx={{ alignItems: "center", px: { xs: 1, sm: 2 }, py: 1, minHeight: 64, flexShrink: 0 }}>
-				<Tooltip title={new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}>
+				<Tooltip title={mounted ? new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }) : ""}>
 					<Button variant="outlined" color="inherit" onClick={() => go(view, startOfDay(new Date()))} sx={{ borderRadius: 5, px: 2, borderColor: "divider" }}>
 						Today
 					</Button>
@@ -84,7 +84,8 @@ export default function CalendarRoute() {
 					</IconButton>
 				</Tooltip>
 				<Typography component="h1" noWrap sx={{ fontSize: { xs: 18, sm: 22 }, flex: 1, minWidth: 0 }}>
-					{title(view, days, date)}
+					{/* Dates are written in the browser's locale, so only after hydration. */}
+					{mounted ? title(view, days, date) : "\u00a0"}
 				</Typography>
 				<TextField select size="small" value={view} onChange={(e) => go(e.target.value as ViewKind, date)} aria-label="View" slotProps={{ select: { renderValue: (v) => VIEWS[v as ViewKind].label } }} sx={{ minWidth: 120, "& .MuiOutlinedInput-root": { borderRadius: 5 } }}>
 					{(Object.keys(VIEWS) as ViewKind[]).map((v) => (

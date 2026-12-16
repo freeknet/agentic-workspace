@@ -67,7 +67,7 @@ export function EventPeek() {
 			onClose={close}
 			anchorOrigin={{ vertical: "center", horizontal: side }}
 			transformOrigin={{ vertical: "center", horizontal: side === "left" ? "right" : "left" }}
-			slotProps={{ paper: { sx: { width: 400, maxWidth: "calc(100vw - 32px)", borderRadius: 4, boxShadow: 8 } } }}
+			slotProps={{ paper: { role: "dialog", "aria-label": "Event details", sx: { width: 400, maxWidth: "calc(100vw - 32px)", borderRadius: 4, boxShadow: 8 } } }}
 		>
 			<Stack direction="row" sx={{ justifyContent: "flex-end", px: 1, pt: 1 }}>
 				<Tooltip title="Edit event">

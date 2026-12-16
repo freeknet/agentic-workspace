@@ -45,7 +45,7 @@ export function CalendarEditDialog({ calendar, onClose }: { calendar: Calendar |
 	const [color, setColor] = useState(calendar?.color ?? CALENDAR_COLORS[1]);
 	const [busy, setBusy] = useState(false);
 	const save = async () => {
-		if (!name.trim()) return;
+		if (busy || !name.trim()) return;
 		setBusy(true);
 		try {
 			if (calendar) await api.updateCalendar(calendar.id, { name: name.trim(), color });
@@ -68,7 +68,7 @@ export function CalendarEditDialog({ calendar, onClose }: { calendar: Calendar |
 					label="Name"
 					value={name}
 					onChange={(e) => setName(e.target.value)}
-					onKeyDown={(e) => e.key === "Enter" && void save()}
+					onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && void save()}
 					slotProps={{ htmlInput: { maxLength: MAX_NAME } }}
 					sx={{ mt: 1, mb: 2.5 }}
 				/>

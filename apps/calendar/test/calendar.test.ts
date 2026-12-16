@@ -234,3 +234,40 @@ describe("isolation", () => {
 	});
 });
 
+describe("review fixes", () => {
+	const wrap = (...lines: string[]) => ["BEGIN:VCALENDAR", "VERSION:2.0", ...lines, "END:VCALENDAR"].join("\r\n");
+
+	it("skips events it can't keep instead of failing the import", async () => {
+		const cal = await firstCalendar();
+		const ics = wrap(
+			"BEGIN:VEVENT", "UID:ok@x", "DTSTART;VALUE=DATE:20270301", "SUMMARY:Fine", "END:VEVENT",
+			"BEGIN:VEVENT", "UID:old@x", "DTSTART:18500101T000000Z", "DTEND:18500101T010000Z", "SUMMARY:Too old", "END:VEVENT",
+		);
+		const r = await call("POST", `/api/calendars/${cal.id}/import?tz=UTC`, ics);
+		expect(r.status).toBe(200);
+		expect(r.data).toMatchObject({ created: 1, skipped: 1 });
+	});
+
+	it("reads Outlook's Windows zone names and date-only UNTIL", async () => {
+		const cal = await firstCalendar();
+		const ics = wrap(
+			"BEGIN:VEVENT", "UID:win@x", "DTSTART;TZID=W. Europe Standard Time:20270115T090000", "DTEND;TZID=W. Europe Standard Time:20270115T100000",
+			"RRULE:FREQ=DAILY;UNTIL=20270117", "SUMMARY:Standup", "END:VEVENT",
+		);
+		await call("POST", `/api/calendars/${cal.id}/import?tz=America/New_York`, ics);
+		const ev = (await call("GET", `/api/events/search?q=Standup`)).data.events[0];
+		expect(ev.start).toBe(Date.UTC(2027, 0, 15, 8));
+		// The 17th ends at midnight in New York, 05:00 UTC on the 18th.
+		expect(ev.rrule).toBe("FREQ=DAILY;UNTIL=20270118T045959Z");
+	});
+
+	it("measures the import limit in bytes and bounds task positions", async () => {
+		const cal = await firstCalendar();
+		const big = `BEGIN:VCALENDAR\r\nX-PAD:${"é".repeat(2_700_000)}\r\nEND:VCALENDAR`;
+		expect((await call("POST", `/api/calendars/${cal.id}/import`, big)).status).toBe(413);
+		const list = await firstList();
+		const task = (await call("POST", "/api/tasks", { list_id: list.id, title: "x" })).data;
+		expect((await call("PATCH", `/api/tasks/${task.id}`, { position: 1e300 })).status).toBe(400);
+	});
+});
+

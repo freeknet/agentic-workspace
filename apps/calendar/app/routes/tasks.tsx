@@ -149,7 +149,7 @@ function NewTask({ list }: { list: TaskList }) {
 				value={title}
 				onChange={(e) => setTitle(e.target.value)}
 				onKeyDown={(e) => {
-					if (e.key === "Enter") void add();
+					if (e.key === "Enter" && !e.nativeEvent.isComposing) void add();
 					if (e.key === "Escape") setOpen(false);
 				}}
 				inputProps={{ maxLength: MAX_TITLE, "aria-label": "New task title" }}
@@ -196,7 +196,7 @@ function TaskDialog({ task, lists, onClose }: { task: Task; lists: TaskList[]; o
 		onClose();
 	};
 	return (
-		<Dialog open onClose={() => void save()} fullWidth maxWidth="sm">
+		<Dialog open onClose={onClose} fullWidth maxWidth="sm">
 			<DialogTitle sx={{ pb: 0 }}>Edit task</DialogTitle>
 			<DialogContent>
 				<Stack spacing={2.5} sx={{ pt: 1.5 }}>
@@ -245,14 +245,20 @@ function TaskDialog({ task, lists, onClose }: { task: Task; lists: TaskList[]; o
 
 function NameDialog({ title, initial, onClose, onSave }: { title: string; initial: string; onClose: () => void; onSave: (name: string) => Promise<void> }) {
 	const [name, setName] = useState(initial);
+	const [busy, setBusy] = useState(false);
 	const save = () => {
-		if (name.trim()) onSave(name.trim()).then(onClose, toastError);
+		if (busy || !name.trim()) return;
+		setBusy(true);
+		onSave(name.trim()).then(onClose, (e) => {
+			setBusy(false);
+			toastError(e);
+		});
 	};
 	return (
 		<Dialog open onClose={onClose} maxWidth="xs" fullWidth>
 			<DialogTitle>{title}</DialogTitle>
 			<DialogContent>
-				<TextField autoFocus fullWidth label="Name" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()} slotProps={{ htmlInput: { maxLength: MAX_NAME } }} sx={{ mt: 1 }} />
+				<TextField autoFocus fullWidth label="Name" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && save()} slotProps={{ htmlInput: { maxLength: MAX_NAME } }} sx={{ mt: 1 }} />
 			</DialogContent>
 			<DialogActions sx={{ px: 3, pb: 2 }}>
 				<Button onClick={onClose}>Cancel</Button>
@@ -281,7 +287,7 @@ function ListColumn({ list, lists, tasks, wide }: { list: TaskList; lists: TaskL
 	const dropOn = (target: Task | null) => {
 		const t = dragged;
 		setDragged(null);
-		if (!t || t === target) return;
+		if (!t || t.id === target?.id) return;
 		const rest = open.filter((x) => x.id !== t.id);
 		const i = target ? rest.findIndex((x) => x.id === target.id) : rest.length;
 		const before = rest[i - 1]?.position;

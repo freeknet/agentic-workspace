@@ -3,7 +3,7 @@
  * calendar in from Google Calendar or Outlook and back out again.
  */
 
-import { DAY_MS, zonedToUtc } from "./dates";
+import { DAY_MS, isTimeZone, zonedToUtc } from "./dates";
 import { parseRule } from "./recurrence";
 import { MAX_TEXT, MAX_TITLE } from "./types";
 
@@ -63,6 +63,85 @@ function unescapeText(v: string): string {
 	return v.replace(/\\([\\;,nN])/g, (_, c: string) => (c === "n" || c === "N" ? "\n" : c));
 }
 
+/** Outlook and Exchange write Windows zone names; the common ones, as IANA zones. */
+const WINDOWS_ZONES: Record<string, string> = {
+	"Dateline Standard Time": "Etc/GMT+12",
+	"Hawaiian Standard Time": "Pacific/Honolulu",
+	"Alaskan Standard Time": "America/Anchorage",
+	"Pacific Standard Time": "America/Los_Angeles",
+	"US Mountain Standard Time": "America/Phoenix",
+	"Mountain Standard Time": "America/Denver",
+	"Central Standard Time": "America/Chicago",
+	"Central America Standard Time": "America/Guatemala",
+	"Eastern Standard Time": "America/New_York",
+	"US Eastern Standard Time": "America/Indiana/Indianapolis",
+	"Atlantic Standard Time": "America/Halifax",
+	"Newfoundland Standard Time": "America/St_Johns",
+	"SA Eastern Standard Time": "America/Cayenne",
+	"E. South America Standard Time": "America/Sao_Paulo",
+	"Argentina Standard Time": "America/Buenos_Aires",
+	"Mexico Standard Time": "America/Mexico_City",
+	"Central Standard Time (Mexico)": "America/Mexico_City",
+	"UTC": "UTC",
+	"GMT Standard Time": "Europe/London",
+	"Greenwich Standard Time": "Atlantic/Reykjavik",
+	"W. Europe Standard Time": "Europe/Berlin",
+	"Central Europe Standard Time": "Europe/Budapest",
+	"Central European Standard Time": "Europe/Warsaw",
+	"Romance Standard Time": "Europe/Paris",
+	"E. Europe Standard Time": "Europe/Chisinau",
+	"FLE Standard Time": "Europe/Kiev",
+	"GTB Standard Time": "Europe/Bucharest",
+	"Russian Standard Time": "Europe/Moscow",
+	"Turkey Standard Time": "Europe/Istanbul",
+	"Israel Standard Time": "Asia/Jerusalem",
+	"South Africa Standard Time": "Africa/Johannesburg",
+	"Egypt Standard Time": "Africa/Cairo",
+	"Arabian Standard Time": "Asia/Dubai",
+	"Arab Standard Time": "Asia/Riyadh",
+	"Iran Standard Time": "Asia/Tehran",
+	"Pakistan Standard Time": "Asia/Karachi",
+	"India Standard Time": "Asia/Kolkata",
+	"Nepal Standard Time": "Asia/Kathmandu",
+	"Bangladesh Standard Time": "Asia/Dhaka",
+	"SE Asia Standard Time": "Asia/Bangkok",
+	"China Standard Time": "Asia/Shanghai",
+	"Singapore Standard Time": "Asia/Singapore",
+	"Taipei Standard Time": "Asia/Taipei",
+	"W. Australia Standard Time": "Australia/Perth",
+	"Tokyo Standard Time": "Asia/Tokyo",
+	"Korea Standard Time": "Asia/Seoul",
+	"Cen. Australia Standard Time": "Australia/Adelaide",
+	"AUS Central Standard Time": "Australia/Darwin",
+	"E. Australia Standard Time": "Australia/Brisbane",
+	"AUS Eastern Standard Time": "Australia/Sydney",
+	"New Zealand Standard Time": "Pacific/Auckland",
+};
+
+/**
+ * The IANA zone for a TZID: as written, a Windows name, or the tail of a
+ * "/vendor/.../Europe/London" path; otherwise the importer's own zone.
+ */
+function resolveZone(tzid: string | undefined, fallback: string): string {
+	if (!tzid) return fallback;
+	const name = tzid.replace(/^"|"$/g, "").trim();
+	if (isTimeZone(name)) return name;
+	if (WINDOWS_ZONES[name]) return WINDOWS_ZONES[name];
+	const tail = name.split("/").filter(Boolean).slice(-2).join("/");
+	return tail && isTimeZone(tail) ? tail : fallback;
+}
+
+/** Day of month (1–31) and month (1–12) of an instant on `timeZone`'s clock. */
+function dayIn(ms: number, timeZone: string): { day: number; month: number } {
+	try {
+		const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone, day: "numeric", month: "numeric" }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+		return { day: Number(p.day), month: Number(p.month) };
+	} catch {
+		const d = new Date(ms);
+		return { day: d.getUTCDate(), month: d.getUTCMonth() + 1 };
+	}
+}
+
 /** A DTSTART/DTEND/EXDATE value as ms, and whether it was a bare date. */
 function parseTime(value: string, params: Record<string, string>, fallbackZone: string): { ms: number; date: boolean } | null {
 	const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/.exec(value.trim());
@@ -71,7 +150,7 @@ function parseTime(value: string, params: Record<string, string>, fallbackZone: 
 	if (params.VALUE === "DATE" || !m[4]) return { ms: Date.UTC(y, mo - 1, d), date: true };
 	const [h, mi, s] = [+m[4], +m[5], +m[6]];
 	if (m[7]) return { ms: Date.UTC(y, mo - 1, d, h, mi, s), date: false };
-	return { ms: zonedToUtc(y, mo, d, h, mi, s, params.TZID || fallbackZone), date: false };
+	return { ms: zonedToUtc(y, mo, d, h, mi, s, resolveZone(params.TZID, fallbackZone)), date: false };
 }
 
 /** ISO 8601 duration (P1D, PT1H30M) in ms. */
@@ -138,8 +217,13 @@ function toEvent(props: Prop[], zone: string, result: IcsParseResult): IcsEvent 
 	let rrule: string | null = null;
 	const rr = get("RRULE");
 	if (rr) {
-		const startDay = new Date(start.ms)[allDay ? "getUTCDate" : "getDate"]();
-		if (parseRule(rr.value, startDay)) rrule = rr.value.replace(/;?BYMONTHDAY=\d+|;?BYMONTH=\d+|;?WKST=\w+/gi, "").replace(/^;/, "");
+		// The browser repeats timed events on its own clock (this zone), all-day ones in UTC.
+		const { day, month } = dayIn(start.ms, allDay ? "UTC" : zone);
+		let value = rr.value.replace(/^RRULE:/i, "");
+		// A date-only UNTIL on a timed series means the end of that day where the person is.
+		if (!allDay)
+			value = value.replace(/UNTIL=(\d{4})(\d{2})(\d{2})(?=;|$)/i, (_, y: string, m: string, d: string) => `UNTIL=${new Date(zonedToUtc(+y, +m, +d, 23, 59, 59, zone)).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "")}`);
+		if (parseRule(value, day, month)) rrule = value.replace(/;?BYMONTHDAY=\d+|;?BYMONTH=\d+/gi, "").replace(/^;/, "");
 		else result.simplified++;
 	}
 	const exdates: number[] = [];
