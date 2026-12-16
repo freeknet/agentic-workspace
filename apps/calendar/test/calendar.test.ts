@@ -371,3 +371,65 @@ describe("hardening", () => {
 		expect((await call("GET", "/api/events/search?q=Floating")).data.events[0].start).toBe(Date.UTC(2027, 2, 1, 9));
 	});
 });
+
+describe("second review fixes", () => {
+	const t0 = day(2028, 3, 6) + 9 * H;
+	async function seriesWithOverride(cal: { id: string }, rrule = "FREQ=DAILY;COUNT=10") {
+		const s = (await call("POST", "/api/events", { calendar_id: cal.id, title: "Series", all_day: false, start: t0, end: t0 + H, rrule, tz: "UTC" })).data;
+		const occurrence = t0 + 2 * 86_400_000;
+		const o = (await call("POST", "/api/events", { calendar_id: cal.id, title: "Moved", all_day: false, start: occurrence + H, end: occurrence + 2 * H, tz: "UTC", override_of: { series_id: s.id, occurrence } })).data;
+		return { s, o, occurrence };
+	}
+
+	it("moves edited occurrences with their series, and deletes them with it even if it stopped repeating", async () => {
+		const a = (await call("POST", "/api/calendars", { name: "A" })).data;
+		const b = (await call("POST", "/api/calendars", { name: "B" })).data;
+		const { s, o } = await seriesWithOverride(a);
+		await call("PATCH", `/api/events/${s.id}`, { calendar_id: b.id });
+		expect((await call("GET", `/api/events/${o.id}`)).data.calendar_id).toBe(b.id);
+		await call("PATCH", `/api/events/${s.id}`, { rrule: null });
+		expect((await call("DELETE", `/api/events/${s.id}`)).data.deleted).toHaveLength(2);
+	});
+
+	it("moves edited occurrences to the new series on a 'this and following' split, and drops the rest at the cut", async () => {
+		const cal = (await call("POST", "/api/calendars", { name: "Split" })).data;
+		const { s, o, occurrence } = await seriesWithOverride(cal);
+		const from = t0 + 86_400_000;
+		const next = (await call("POST", "/api/events", { calendar_id: cal.id, title: "Series v2", all_day: false, start: from, end: from + H, rrule: "FREQ=DAILY;COUNT=9", tz: "UTC", split_of: { series_id: s.id, from } })).data;
+		expect(next.exdates).toEqual([occurrence]);
+		await call("PATCH", `/api/events/${s.id}`, { rrule: `FREQ=DAILY;UNTIL=${new Date(from - 1000).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "")}` });
+		expect((await call("GET", `/api/events/${o.id}`)).data.uid).toBe(next.uid);
+
+		// A cut with no new series ("delete this and following") takes the later edits with it.
+		const other = await seriesWithOverride(cal);
+		await call("PATCH", `/api/events/${other.s.id}`, { rrule: `FREQ=DAILY;UNTIL=${new Date(t0 + 86_400_000 - 1000).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "")}` });
+		expect((await call("GET", `/api/events/${other.o.id}`)).status).toBe(404);
+	});
+
+	it("undoes a big delete, keeps skips for edits on re-import, and never restores a duplicate UID", async () => {
+		const cal = (await call("POST", "/api/calendars", { name: "Undo" })).data;
+		const { s, o, occurrence } = await seriesWithOverride(cal);
+		const deleted = (await call("DELETE", `/api/events/${s.id}`)).data.deleted;
+		const padded = deleted.map((e: any) => ({ ...e, description: "x".repeat(8000) }));
+		expect((await call("POST", "/api/events/restore", { events: padded })).status).toBe(200);
+		expect((await call("GET", `/api/events/${o.id}`)).status).toBe(200);
+
+		// Re-importing the series from a file that doesn't know the edit keeps skipping its occurrence.
+		const stamp = (ms: number) => new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+		const ics = ["BEGIN:VCALENDAR", "BEGIN:VEVENT", `UID:${s.uid}`, `DTSTART:${stamp(t0)}`, `DTEND:${stamp(t0 + H)}`, "RRULE:FREQ=DAILY;COUNT=10", "SUMMARY:Series", "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+		await call("POST", `/api/calendars/${cal.id}/import`, ics);
+		expect((await call("GET", `/api/events/${s.id}`)).data.exdates).toContain(occurrence);
+
+		// Undoing a delete after something else took the UID keeps the newcomer only.
+		const gone = (await call("DELETE", `/api/events/${s.id}`)).data.deleted;
+		await call("POST", `/api/calendars/${cal.id}/import`, ics);
+		expect((await call("POST", "/api/events/restore", { events: gone })).data.restored).toBe(1);
+	});
+
+	it("refuses an override for an instant outside the series", async () => {
+		const cal = await firstCalendar();
+		const s = (await call("POST", "/api/events", { calendar_id: cal.id, title: "S", all_day: false, start: t0, end: t0 + H, rrule: "FREQ=DAILY;COUNT=2", tz: "UTC" })).data;
+		const r = await call("POST", "/api/events", { calendar_id: cal.id, title: "x", all_day: false, start: t0, end: t0 + H, override_of: { series_id: s.id, occurrence: t0 - 86_400_000 } });
+		expect(r.status).toBe(400);
+	});
+});

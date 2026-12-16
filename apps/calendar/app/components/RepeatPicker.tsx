@@ -14,7 +14,7 @@ import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Typography from "@mui/material/Typography";
 import { useState } from "react";
-import { addDays, dayKey, dayKeyToUtc, isDayKey, parseDayKey, utcDayKey } from "shared/dates";
+import { addDays, dayKey, dayKeyIn, dayKeyToUtc, endOfDayIn, isDayKey, utcDayKey } from "shared/dates";
 import { type Freq, formatRule, parseRule, type Rule } from "shared/recurrence";
 import { describe, describeRule, isLastOfMonth, nthOfMonth, weekdayName } from "~/lib/format";
 
@@ -42,7 +42,8 @@ const CUSTOM = "__custom__";
 const NONE = "none";
 
 /** "Repeat" select with a Custom… dialog for interval, weekdays and how it ends. */
-export function RepeatPicker({ value, onChange, start, allDay }: { value: string | null; onChange: (rrule: string | null) => void; start: Date; allDay: boolean }) {
+/** `tz`: the zone a timed series repeats in (its end date is a day there). */
+export function RepeatPicker({ value, onChange, start, allDay, tz }: { value: string | null; onChange: (rrule: string | null) => void; start: Date; allDay: boolean; tz?: string | null }) {
 	const [custom, setCustom] = useState(false);
 	const list = presets(start, allDay);
 	const known = list.some((p) => p.rrule === value);
@@ -64,7 +65,7 @@ export function RepeatPicker({ value, onChange, start, allDay }: { value: string
 						{p.label}
 					</MenuItem>
 				))}
-				{!known && <MenuItem value={CUSTOM}>{describeRule(value, start, allDay)}</MenuItem>}
+				{!known && <MenuItem value={CUSTOM}>{describeRule(value, start, allDay, tz)}</MenuItem>}
 				<MenuItem value={CUSTOM} onClick={() => setCustom(true)}>
 					Custom…
 				</MenuItem>
@@ -74,6 +75,7 @@ export function RepeatPicker({ value, onChange, start, allDay }: { value: string
 					initial={parseRule(value) ?? { freq: "WEEKLY", interval: 1, byDay: [start.getDay()] }}
 					start={start}
 					allDay={allDay}
+					tz={tz}
 					onClose={() => setCustom(false)}
 					onSave={(r) => {
 						setCustom(false);
@@ -87,13 +89,13 @@ export function RepeatPicker({ value, onChange, start, allDay }: { value: string
 
 const LETTERS = ["S", "M", "T", "W", "T", "F", "S"];
 
-function CustomRepeat({ initial, start, allDay, onClose, onSave }: { initial: Rule; start: Date; allDay: boolean; onClose: () => void; onSave: (r: Rule) => void }) {
+function CustomRepeat({ initial, start, allDay, tz, onClose, onSave }: { initial: Rule; start: Date; allDay: boolean; tz?: string | null; onClose: () => void; onSave: (r: Rule) => void }) {
 	const [freq, setFreq] = useState<Freq>(initial.freq);
 	const [interval, setInterval] = useState(String(initial.interval));
 	const [days, setDays] = useState<number[]>(initial.byDay?.length ? initial.byDay : [start.getDay()]);
 	const [monthly, setMonthly] = useState<"day" | "nth">(initial.nth ? "nth" : "day");
 	const [ends, setEnds] = useState<"never" | "on" | "after">(initial.count ? "after" : initial.until !== undefined ? "on" : "never");
-	const [until, setUntil] = useState(initial.until !== undefined ? (allDay ? utcDayKey(initial.until) : dayKey(new Date(initial.until))) : dayKey(addDays(start, 90)));
+	const [until, setUntil] = useState(initial.until !== undefined ? (allDay ? utcDayKey(initial.until) : dayKeyIn(initial.until, tz)) : dayKey(addDays(start, 90)));
 	const [count, setCount] = useState(String(initial.count ?? 10));
 	const n = Number(interval);
 	const valid = Number.isInteger(n) && n >= 1 && n <= 999 && (ends !== "after" || (Number(count) >= 1 && Number(count) <= 5000)) && (ends !== "on" || isDayKey(until)) && (freq !== "WEEKLY" || days.length > 0);
@@ -104,7 +106,7 @@ function CustomRepeat({ initial, start, allDay, onClose, onSave }: { initial: Ru
 		if (freq === "MONTHLY" && monthly === "nth") r.nth = { n: nthOfMonth(start) === 5 ? -1 : nthOfMonth(start), day: start.getDay() };
 		if (ends === "after") r.count = Number(count);
 		// Until the end of that day: all-day series store UTC days, timed ones local time.
-		if (ends === "on") r.until = allDay ? dayKeyToUtc(until) : parseDayKey(until).getTime() + 86_399_000;
+		if (ends === "on") r.until = allDay ? dayKeyToUtc(until) : endOfDayIn(until, tz);
 		return r;
 	};
 
@@ -157,7 +159,7 @@ function CustomRepeat({ initial, start, allDay, onClose, onSave }: { initial: Ru
 				</RadioGroup>
 				{valid && (
 					<Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 2 }}>
-						{describe(build(), start, allDay)}
+						{describe(build(), start, allDay, tz)}
 					</Typography>
 				)}
 			</DialogContent>

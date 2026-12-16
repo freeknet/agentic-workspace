@@ -166,3 +166,34 @@ describe("own time zones", () => {
 		expect(vtimezone("Asia/Tokyo", 2027, 2028).filter((l) => l.startsWith("BEGIN:"))).toEqual(["BEGIN:VTIMEZONE", "BEGIN:STANDARD"]);
 	});
 });
+
+describe("second review fixes", () => {
+	it("bounds long monthly counts that start late in the month on the event's clock", () => {
+		const start = Date.UTC(2021, 8, 1, 2); // Aug 31 16:00 in Honolulu
+		const ev = { start, end: start + H, all_day: 0, rrule: "FREQ=MONTHLY;COUNT=153", tz: "Pacific/Honolulu" };
+		const last = expand(ev, day(2043, 1, 1), day(2044, 1, 1)).at(-1);
+		expect(last).toBeDefined();
+		const end = seriesEnd(ev);
+		expect(end === null || end > (last as { end: number }).end).toBe(true);
+	});
+
+	it("never yields an occurrence before a start in the repeated fall-back hour", () => {
+		const start = Date.UTC(2026, 10, 1, 6, 30); // the second 01:30 in New York
+		const occ = expand({ start, end: start + H, all_day: 0, rrule: "FREQ=DAILY;COUNT=3", tz: "America/New_York" }, day(2026, 10, 30), day(2026, 11, 10));
+		expect(occ[0].start).toBe(start);
+		expect(occ.every((o) => o.start >= start)).toBe(true);
+	});
+
+	it("only takes zone names, not offsets that would break a TZID line", async () => {
+		const { isTimeZone } = await import("../shared/dates");
+		expect(isTimeZone("+05:00")).toBe(false);
+		expect(isTimeZone("Europe/Berlin")).toBe(true);
+		expect(isTimeZone("Etc/GMT+5")).toBe(true);
+	});
+
+	it("keeps a series written in UTC on UTC", async () => {
+		const { parseIcs } = await import("../shared/ics");
+		const r = parseIcs(["BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:u", "DTSTART:20260105T090000Z", "RRULE:FREQ=WEEKLY", "END:VEVENT", "END:VCALENDAR"].join("\r\n"), "America/New_York");
+		expect(r.events[0].tz).toBe("UTC");
+	});
+});

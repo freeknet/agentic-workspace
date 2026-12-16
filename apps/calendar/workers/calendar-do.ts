@@ -86,6 +86,12 @@ const MIGRATIONS: Array<string | ((sql: SqlStorage) => void)> = [
 			sql.exec("UPDATE tasks SET search = ? WHERE id = ?", taskSearch(r), r.id);
 		}
 	},
+	// seriesEnd's bound for long monthly/yearly counts was too short for some zones.
+	(sql) => {
+		for (const r of sql.exec<{ id: string; start: number; end: number; all_day: number; rrule: string }>('SELECT id, start, "end", all_day, rrule FROM events WHERE rrule IS NOT NULL').toArray()) {
+			sql.exec("UPDATE events SET series_end = ? WHERE id = ?", seriesEnd(r), r.id);
+		}
+	},
 ];
 
 /** Task columns as the API returns them (not the search text). */
@@ -126,6 +132,14 @@ export type EventInput = {
 
 /** Which occurrence of which series a new event replaces ("this event only"). */
 export type OverrideOf = { series_id: string; occurrence: number };
+
+/**
+ * A new series that continues `series_id` from its occurrence `from` ("this
+ * and following"). Edited occurrences from there on move to the new series if
+ * it starts where the old one would have; otherwise they no longer fit it and
+ * go when the old series is cut.
+ */
+export type SplitOf = { series_id: string; from: number };
 
 export type TaskInput = { list_id: string; title: string; notes?: string; due?: string | null; starred?: boolean };
 
@@ -288,7 +302,7 @@ export class CalendarDO extends DurableObject<Env> {
 	 * replace one occurrence of a series in the same calendar: the series
 	 * skips that occurrence and the new event shares its UID.
 	 */
-	createEvent(e: EventInput, uid?: string, capChecked = false, recurrenceId: number | null = null, override?: OverrideOf): CalendarEvent {
+	createEvent(e: EventInput, uid?: string, capChecked = false, recurrenceId: number | null = null, override?: OverrideOf, split?: SplitOf): CalendarEvent {
 		this.checkEvent(e);
 		if (!capChecked && this.count("events") >= MAX_EVENTS) throw new CalendarError(`You can have up to ${MAX_EVENTS.toLocaleString("en-US")} events`, 409);
 		const id = crypto.randomUUID();
@@ -296,11 +310,23 @@ export class CalendarDO extends DurableObject<Env> {
 		let rrule = canonicalRule(e.rrule, e.all_day);
 		const tz = e.all_day ? null : e.tz || null;
 		// One transaction when an override also edits its series (imports already run in one).
-		const atomic = (f: () => void) => (override ? this.ctx.storage.transactionSync(f) : f());
+		const atomic = (f: () => void) => (override || split ? this.ctx.storage.transactionSync(f) : f());
 		atomic(() => {
+			let exdates = rrule ? (e.exdates ?? []) : [];
+			let relink: string[] = [];
+			if (split && rrule) {
+				const old = this.getEvent(split.series_id);
+				if (old.calendar_id === e.calendar_id && old.recurrence_id === null && e.start === split.from) {
+					const moved = this.sql.exec<{ id: string; recurrence_id: number }>("SELECT id, recurrence_id FROM events WHERE calendar_id = ? AND uid = ? AND recurrence_id >= ?", old.calendar_id, old.uid, split.from).toArray();
+					relink = moved.map((m) => m.id);
+					exdates = [...new Set([...exdates, ...moved.map((m) => m.recurrence_id)])].slice(0, MAX_EXDATES);
+				}
+			}
 			if (override) {
 				const series = this.getEvent(override.series_id);
 				if (!series.rrule) throw new CalendarError("That event doesn't repeat");
+				const last = this.sql.exec<{ e: number | null }>("SELECT series_end AS e FROM events WHERE id = ?", series.id).one().e;
+				if (override.occurrence < series.start || (last !== null && override.occurrence >= last)) throw new CalendarError("That isn't an occurrence of the series");
 				this.skipOccurrence(series.id, override.occurrence);
 				// Linked only within one calendar (an iCalendar UID lives in one).
 				if (series.calendar_id === e.calendar_id) {
@@ -309,12 +335,14 @@ export class CalendarDO extends DurableObject<Env> {
 					rrule = null;
 				}
 			}
-			const exdates = rrule ? (e.exdates ?? []) : [];
+			if (!rrule) exdates = [];
+			const newUid = uid ?? `${id}@agentic-calendar`;
+			for (const o of relink) this.sql.exec("UPDATE events SET uid = ? WHERE id = ?", newUid, o);
 			this.sql.exec(
 				'INSERT INTO events (id, calendar_id, uid, title, description, location, all_day, start, "end", rrule, exdates, series_end, created_at, updated_at, tz, recurrence_id, search) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
 				id,
 				e.calendar_id,
-				uid ?? `${id}@agentic-calendar`,
+				newUid,
 				e.title,
 				e.description ?? "",
 				e.location ?? "",
@@ -345,10 +373,13 @@ export class CalendarDO extends DurableObject<Env> {
 			let room = MAX_EVENTS - this.count("events");
 			for (const ev of events) {
 				if (this.sql.exec("SELECT 1 FROM events WHERE id = ?", ev.id).toArray().length) continue;
+				// Something else took its place (a re-import, say): keep that, so UIDs stay unique.
+				if (this.sql.exec("SELECT 1 FROM events WHERE calendar_id = ? AND uid = ? AND recurrence_id IS ?", ev.calendar_id, ev.uid, ev.recurrence_id).toArray().length) continue;
 				if (room-- <= 0) throw new CalendarError(`You can have up to ${MAX_EVENTS.toLocaleString("en-US")} events`, 409);
 				const input: EventInput = { calendar_id: ev.calendar_id, title: ev.title, description: ev.description, location: ev.location, all_day: !!ev.all_day, start: ev.start, end: ev.end, rrule: ev.rrule, exdates: ev.exdates, tz: ev.tz };
 				this.checkEvent(input);
-				const rrule = canonicalRule(ev.rrule, !!ev.all_day);
+				// An override never repeats itself.
+				const rrule = ev.recurrence_id === null ? canonicalRule(ev.rrule, !!ev.all_day) : null;
 				this.sql.exec(
 					'INSERT INTO events (id, calendar_id, uid, title, description, location, all_day, start, "end", rrule, exdates, series_end, created_at, updated_at, tz, recurrence_id, search) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
 					ev.id,
@@ -412,6 +443,13 @@ export class CalendarDO extends DurableObject<Env> {
 			Date.now(),
 			id,
 		);
+		if (cur.recurrence_id === null) {
+			// A series' edited occurrences go where it goes…
+			if (next.calendar_id !== cur.calendar_id) this.sql.exec("UPDATE events SET calendar_id = ? WHERE calendar_id = ? AND uid = ? AND recurrence_id IS NOT NULL", next.calendar_id, cur.calendar_id, cur.uid);
+			// …and those past a new end (a "this and following" cut) go with the occurrences they replaced.
+			const until = rrule ? parseRule(rrule)?.until : undefined;
+			if (until !== undefined) this.sql.exec("DELETE FROM events WHERE calendar_id = ? AND uid = ? AND recurrence_id > ?", next.calendar_id, cur.uid, until);
+		}
 		return this.getEvent(id);
 	}
 
@@ -434,7 +472,7 @@ export class CalendarDO extends DurableObject<Env> {
 		const ev = toEvent(r);
 		const gone = [ev];
 		this.ctx.storage.transactionSync(() => {
-			if (ev.rrule && ev.recurrence_id === null) {
+			if (ev.recurrence_id === null) {
 				const overrides = this.sql.exec<EventRow>("SELECT * FROM events WHERE calendar_id = ? AND uid = ? AND recurrence_id IS NOT NULL", ev.calendar_id, ev.uid).toArray();
 				gone.push(...overrides.map(toEvent));
 				this.sql.exec("DELETE FROM events WHERE calendar_id = ? AND uid = ? AND recurrence_id IS NOT NULL", ev.calendar_id, ev.uid);
@@ -491,7 +529,14 @@ export class CalendarDO extends DurableObject<Env> {
 					const series = find(e.uid, null);
 					if (series) {
 						const cur = this.getEvent(series.id);
-						if (cur.rrule && !cur.exdates.includes(rid) && cur.exdates.length < MAX_EXDATES) this.updateEvent(series.id, { exdates: [...cur.exdates, rid] });
+						if (cur.rrule && !cur.exdates.includes(rid)) {
+							// With no room to skip the occurrence it would show twice; leave the override out.
+							if (cur.exdates.length >= MAX_EXDATES) {
+								skipped++;
+								continue;
+							}
+							this.updateEvent(series.id, { exdates: [...cur.exdates, rid] });
+						}
 					}
 					if (e.cancelled) {
 						const gone = find(e.uid, rid);
@@ -507,6 +552,11 @@ export class CalendarDO extends DurableObject<Env> {
 					continue;
 				}
 				const existing = find(e.uid, rid);
+				if (existing && rid === null && input.rrule) {
+					// Keep skipping occurrences that edited ones (from this file or made here) replace.
+					const replaced = this.sql.exec<{ r: number }>("SELECT recurrence_id AS r FROM events WHERE calendar_id = ? AND uid = ? AND recurrence_id IS NOT NULL", calendarId, e.uid).toArray().map((x) => x.r);
+					input.exdates = [...new Set([...(input.exdates ?? []), ...replaced])].slice(0, MAX_EXDATES);
+				}
 				if (existing) {
 					this.updateEvent(existing.id, input);
 					updated++;

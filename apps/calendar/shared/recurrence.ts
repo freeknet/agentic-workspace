@@ -181,9 +181,17 @@ function* candidates(rule: Rule, start: number, zone: Zone, skip = 0): Generator
 	const c = clock(zone);
 	const p = c.parts(start);
 	const step = rule.interval;
+	// The start's own day is the start itself: rebuilding it from the wall clock
+	// could pick the other copy of a time that happens twice (DST ends).
+	const own = Date.UTC(p.y, p.m, p.d);
+	const at = (y: number, m: number, d: number) => (Date.UTC(y, m, d) === own ? start : c.make(y, m, d, p));
 	switch (rule.freq) {
 		case "DAILY":
-			for (let i = skip; ; i++) yield c.make(p.y, p.m, p.d + i * step, p);
+			for (let i = skip; ; i++) {
+				// A start in a repeated hour (DST ends) maps back to its first copy; never before the start.
+				const t = at(p.y, p.m, p.d + i * step);
+				if (t >= start) yield t;
+			}
 		case "WEEKLY": {
 			const days = rule.byDay?.length ? rule.byDay : [p.dow];
 			// Weeks start on WKST (Monday unless the rule says otherwise); it
@@ -194,7 +202,7 @@ function* candidates(rule: Rule, start: number, zone: Zone, skip = 0): Generator
 			const weekStart = p.d - pos(p.dow);
 			for (let w = skip; ; w++) {
 				for (const day of order) {
-					const t = c.make(p.y, p.m, weekStart + w * 7 * step + pos(day), p);
+					const t = at(p.y, p.m, weekStart + w * 7 * step + pos(day));
 					if (t >= start) yield t;
 				}
 			}
@@ -216,14 +224,15 @@ function* candidates(rule: Rule, start: number, zone: Zone, skip = 0): Generator
 					if (p.d > dim) continue;
 					d = p.d;
 				}
-				const t = c.make(y, m, d, p);
+				const t = at(y, m, d);
 				if (t >= start) yield t;
 			}
 		case "YEARLY":
 			for (let k = skip; ; k++) {
 				const y = p.y + k * step;
 				if (p.d > c.daysIn(y, p.m)) continue;
-				yield c.make(y, p.m, p.d, p);
+				const t = at(y, p.m, p.d);
+				if (t >= start) yield t;
 			}
 	}
 }
@@ -305,9 +314,13 @@ export function seriesEnd(ev: SeriesLike): number | null {
 	// (a big import would otherwise run out of CPU). It only widens range queries.
 	if (rule.count > 100) {
 		const perPeriod = rule.freq === "WEEKLY" ? (rule.byDay?.length ?? 1) : 1;
-		const d = new Date(ev.start);
-		// Rules that skip periods (a 5th weekday, the 31st, February 29) have no tight bound.
-		const skips = (rule.freq === "MONTHLY" && (rule.nth ? rule.nth.n === 5 : d.getUTCDate() > 28)) || (rule.freq === "YEARLY" && d.getUTCMonth() === 1 && d.getUTCDate() === 29);
+		// Rules that skip periods (a 5th weekday, the 29th–31st, February 29) have no
+		// tight bound. The start's day is checked on every clock it could step on
+		// (UTC ±14 hours covers any zone).
+		const days = (ev.all_day ? [0] : [-14 * HOUR_MS, 0, 14 * HOUR_MS]).map((off) => new Date(ev.start + off));
+		const skips =
+			(rule.freq === "MONTHLY" && (rule.nth ? rule.nth.n === 5 : days.some((d) => d.getUTCDate() > 28))) ||
+			(rule.freq === "YEARLY" && days.some((d) => d.getUTCMonth() === 1 && d.getUTCDate() === 29));
 		if (skips) return null;
 		return ev.start + Math.ceil(rule.count / perPeriod) * longestPeriod(rule) + dur + 2 * DAY_MS;
 	}

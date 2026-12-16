@@ -69,9 +69,10 @@ function initialForm(d: Draft, defaultCalendar: string): Form {
 			calendar_id: defaultCalendar,
 			allDay: d.allDay,
 			startDay: d.allDay ? utcDayKey(d.start) : s.day,
-			startTime: s.time,
+			// Switching an all-day draft to timed starts at 9:00, as an edited one does.
+			startTime: d.allDay ? "09:00" : s.time,
 			endDay: d.allDay ? utcDayKey(d.end - DAY_MS) : e.day,
-			endTime: e.time,
+			endTime: d.allDay ? "10:00" : e.time,
 			rrule: null,
 			location: "",
 			description: "",
@@ -129,11 +130,12 @@ function gmtLabel(tz: string, at: number): string {
 /** Pick the zone the event's times are in; searchable by city or offset. */
 function ZonePicker({ value, onChange, at }: { value: string; onChange: (tz: string) => void; at: number }) {
 	const own = ownZone();
+	// Offsets for the event's day; recomputed only when that day changes.
+	const day = Math.floor(at / DAY_MS);
 	const options = useMemo(() => {
-		const day = Math.floor(at / DAY_MS);
 		const list = zoneList(value).map((tz) => ({ tz, gmt: gmtLabel(tz, day * DAY_MS), offset: zoneOffset(day * DAY_MS, tz) }));
 		return list.sort((a, b) => Number(b.tz === own) - Number(a.tz === own) || a.offset - b.offset || a.tz.localeCompare(b.tz));
-	}, [value, own, at]);
+	}, [value, own, day]);
 	const name = (tz: string) => tz.replace(/_/g, " ");
 	return (
 		<Autocomplete
@@ -318,7 +320,7 @@ function EventForm({ draft }: { draft: Draft }) {
 									}
 									label="All day"
 								/>
-								<RepeatPicker value={f.rrule} onChange={(r) => set("rrule", r)} start={startDate} allDay={f.allDay} />
+								<RepeatPicker value={f.rrule} onChange={(r) => set("rrule", r)} start={startDate} allDay={f.allDay} tz={f.allDay ? null : f.tz} />
 							</Stack>
 							{!f.allDay && (
 								<Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>

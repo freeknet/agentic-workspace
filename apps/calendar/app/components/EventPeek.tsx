@@ -16,9 +16,9 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { parseDayKey, utcDayKey } from "shared/dates";
+import { canonicalZone, dayKeyIn } from "shared/dates";
 import { createEvent, deleteOccurrence, localZone } from "~/lib/actions";
-import { describeRule, formatTime, formatWhen } from "~/lib/format";
+import { describeRule, formatTime, formatWhen, seriesStartDay } from "~/lib/format";
 import { usePrefs } from "~/lib/prefs";
 import { toastError, useUi } from "~/lib/ui";
 
@@ -43,7 +43,9 @@ function Linked({ text }: { text: string }) {
 /** "9am – 10am in Europe/Berlin" for an event set in another time zone than the viewer's. */
 function zoneNote(start: number, end: number, tz: string, use24h: boolean): string {
 	try {
-		return `${formatTime(start, use24h, tz)} – ${formatTime(end, use24h, tz)} in ${tz.replace(/_/g, " ")}`;
+		// Name the day there when it isn't the viewer's day ("Tue 9am – 10am in Europe/Berlin").
+		const day = dayKeyIn(start, tz) !== dayKeyIn(start) ? `${new Date(start).toLocaleDateString(undefined, { weekday: "short", timeZone: tz })} ` : "";
+		return `${day}${formatTime(start, use24h, tz)} – ${formatTime(end, use24h, tz)} in ${tz.replace(/_/g, " ")}`;
 	} catch {
 		return tz;
 	}
@@ -125,14 +127,14 @@ export function EventPeek() {
 						</Typography>
 					</Box>
 				</Stack>
-				{!occ.allDay && ev.tz && ev.tz !== localZone() && (
+				{!occ.allDay && ev.tz && canonicalZone(ev.tz) !== canonicalZone(localZone() ?? "UTC") && (
 					<Line icon={<PublicIcon fontSize="small" />}>
 						<Typography variant="body2">{zoneNote(occ.start, occ.end, ev.tz, use24h)}</Typography>
 					</Line>
 				)}
 				{ev.rrule && (
 					<Line icon={<RepeatIcon fontSize="small" />}>
-						<Typography variant="body2">{describeRule(ev.rrule, occ.allDay ? parseDayKey(utcDayKey(ev.start)) : new Date(ev.start), occ.allDay)}</Typography>
+						<Typography variant="body2">{describeRule(ev.rrule, seriesStartDay(ev), occ.allDay, ev.tz)}</Typography>
 					</Line>
 				)}
 				{ev.location && (

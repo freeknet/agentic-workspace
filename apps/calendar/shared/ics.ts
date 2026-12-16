@@ -219,7 +219,8 @@ function toEvent(props: Prop[], zone: string, result: IcsParseResult): IcsEvent 
 	if (!start) return null;
 	const allDay = start.date;
 	// A timed series keeps its own zone, so it repeats at the same time there.
-	const tz = allDay ? null : zoneOf(dtstart.params.TZID);
+	// A series written in UTC ("...Z") keeps its UTC time, as RFC 5545 says.
+	const tz = allDay ? null : (zoneOf(dtstart.params.TZID) ?? (get("RRULE") && /Z$/i.test(dtstart.value.trim()) ? "UTC" : null));
 	const ruleZone = tz ?? zone;
 	let end: number;
 	const dtend = get("DTEND");
@@ -252,7 +253,7 @@ function toEvent(props: Prop[], zone: string, result: IcsParseResult): IcsEvent 
 	}
 	const text = (n: string, max: number) => unescapeText(get(n)?.value ?? "").slice(0, max);
 	return {
-		uid: (get("UID")?.value ?? "").slice(0, 255) || crypto.randomUUID(),
+		uid: (get("UID")?.value ?? "").replace(/[\u0000-\u001f\u007f]+/g, "").slice(0, 255) || crypto.randomUUID(),
 		title: text("SUMMARY", MAX_TITLE).trim() || "(No title)",
 		description: text("DESCRIPTION", MAX_TEXT),
 		location: text("LOCATION", MAX_TITLE),
@@ -327,24 +328,24 @@ export function vtimezone(tz: string, fromYear: number, toYear: number): string[
 	const first = zoneOffset(begin, tz);
 	out.push("BEGIN:STANDARD", `DTSTART:${String(fromYear).padStart(4, "0")}0101T000000`, `TZOFFSETFROM:${offsetValue(first)}`, `TZOFFSETTO:${offsetValue(first)}`, "END:STANDARD");
 	let prev = first;
-	for (let y = fromYear; y <= toYear; y++) {
-		for (let mo = 0; mo < 12; mo++) {
-			let lo = Date.UTC(y, mo, 1);
-			let hi = Date.UTC(y, mo + 1, 1);
-			const next = zoneOffset(hi, tz);
-			if (next === prev) continue;
-			// The change is in (lo, hi]: narrow it down to the minute.
-			while (hi - lo > 60_000) {
-				const mid = lo + Math.floor((hi - lo) / 120_000) * 60_000;
-				if (zoneOffset(mid, tz) === prev) lo = mid;
-				else hi = mid;
-			}
-			const kind = next > prev ? "DAYLIGHT" : "STANDARD";
-			// DTSTART is the local time just before the change, on the old offset.
-			const at = new Date(hi + prev).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "");
-			out.push(`BEGIN:${kind}`, `DTSTART:${at}`, `TZOFFSETFROM:${offsetValue(prev)}`, `TZOFFSETTO:${offsetValue(next)}`, `END:${kind}`);
-			prev = next;
+	const stop = Date.UTC(toYear + 1, 0, 1);
+	// Weekly samples, so a change and its reversal in one month (Morocco's Ramadan) both show.
+	for (let at = begin; at < stop; at += 7 * DAY_MS) {
+		let lo = at;
+		let hi = at + 7 * DAY_MS;
+		const next = zoneOffset(hi, tz);
+		if (next === prev) continue;
+		// The change is in (lo, hi]: narrow it down to the minute.
+		while (hi - lo > 60_000) {
+			const mid = lo + Math.floor((hi - lo) / 120_000) * 60_000;
+			if (zoneOffset(mid, tz) === prev) lo = mid;
+			else hi = mid;
 		}
+		const kind = next > prev ? "DAYLIGHT" : "STANDARD";
+		// DTSTART is the local time just before the change, on the old offset.
+		const local = new Date(hi + prev).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "");
+		out.push(`BEGIN:${kind}`, `DTSTART:${local}`, `TZOFFSETFROM:${offsetValue(prev)}`, `TZOFFSETTO:${offsetValue(next)}`, `END:${kind}`);
+		prev = next;
 	}
 	out.push("END:VTIMEZONE");
 	return out;
@@ -364,7 +365,7 @@ export function toIcs(name: string, events: Array<IcsEvent & { updated_at?: numb
 		if (!zoned(e)) continue;
 		const tz = e.tz as string;
 		const y = new Date(Math.min(e.start, e.recurrence_id ?? e.start)).getUTCFullYear() - 1;
-		const [lo, hi] = years.get(tz) ?? [y, new Date(now).getUTCFullYear() + 10];
+		const [lo, hi] = years.get(tz) ?? [y, new Date(now).getUTCFullYear() + 30];
 		years.set(tz, [Math.max(1900, Math.min(lo, y)), Math.max(hi, new Date(e.end).getUTCFullYear() + 1)]);
 	}
 	for (const [tz, [lo, hi]] of years) lines.push(...vtimezone(tz, lo, Math.min(hi, 2200)));
