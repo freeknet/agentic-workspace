@@ -25,6 +25,8 @@
 		"DOMAINS": "example.com",
 		// The admin console, for the apps launcher (optional).
 		"ADMIN_URL": "https://admin.example.com",
+		// Calendar, for the apps launcher (optional).
+		"CALENDAR_URL": "https://calendar.example.com",
 		// Mailboxes (see workers/lib/mailbox-policy.ts and the README):
 		// EMAIL_ADDRESSES are set up automatically; MAILBOX_CREATION "admin" lets the admin
 		// console add any valid address on DOMAINS ("fixed": only EMAIL_ADDRESSES; "open": Mail's

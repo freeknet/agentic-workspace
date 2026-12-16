@@ -10,6 +10,7 @@
 		"PUBLIC_URL": "https://drive.example.com",
 		"MAIL_URL": "https://mail.example.com",
 		"ADMIN_URL": "https://admin.example.com",
+		"CALENDAR_URL": "https://calendar.example.com",
 		"TEAM_DOMAIN": "https://your-team.cloudflareaccess.com",
 		"POLICY_AUD": "<Drive's Access application audience tag>"
 	},

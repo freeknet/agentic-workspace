@@ -1,0 +1,224 @@
+/**
+ * Saving, moving and deleting events, including the three ways a change to a
+ * repeating series can apply (this one, this and following, all).
+ */
+import type { QueryClient } from "@tanstack/react-query";
+import { endBefore, formatRule, parseRule, ruleFrom } from "shared/recurrence";
+import { api, type CalendarEvent, type EventInput, type Task, type TaskPatch } from "./api";
+import type { Occ } from "./occurrences";
+import { chooseScope, type Scope, toast, toastError } from "./ui";
+
+export function refreshEvents(qc: QueryClient) {
+	return qc.invalidateQueries({ queryKey: ["events"] });
+}
+
+export function refreshTasks(qc: QueryClient) {
+	return qc.invalidateQueries({ queryKey: ["tasks"] });
+}
+
+function inputOf(ev: CalendarEvent): EventInput {
+	return { calendar_id: ev.calendar_id, title: ev.title, description: ev.description, location: ev.location, all_day: !!ev.all_day, start: ev.start, end: ev.end, rrule: ev.rrule, exdates: ev.exdates };
+}
+
+/** Put a one-off event back as it was (undo). */
+async function restore(qc: QueryClient, before: CalendarEvent) {
+	await api.updateEvent(before.id, inputOf(before)).catch(toastError);
+	await refreshEvents(qc);
+}
+
+export async function createEvent(qc: QueryClient, input: EventInput) {
+	const ev = await api.createEvent(input);
+	await refreshEvents(qc);
+	toast("Event saved", {
+		undo: async () => {
+			await api.deleteEvent(ev.id).catch(toastError);
+			await refreshEvents(qc);
+		},
+	});
+	return ev;
+}
+
+type Ymd = { y: number; m: number; d: number };
+
+/** The calendar day of an instant: UTC for all-day times, local otherwise. */
+function ymd(ms: number, allDay: boolean): Ymd {
+	const x = new Date(ms);
+	return allDay ? { y: x.getUTCFullYear(), m: x.getUTCMonth(), d: x.getUTCDate() } : { y: x.getFullYear(), m: x.getMonth(), d: x.getDate() };
+}
+
+function dayDiff(a: Ymd, b: Ymd): number {
+	return Math.round((Date.UTC(b.y, b.m, b.d) - Date.UTC(a.y, a.m, a.d)) / 86_400_000);
+}
+
+/**
+ * Moves series times (the start, removed dates) the way one occurrence moved
+ * from `from` to `to`: by whole calendar days, landing at `to`'s clock time.
+ * Adding milliseconds instead would be an hour off across a DST change.
+ */
+function wallShift(from: number, fromAllDay: boolean, to: number, toAllDay: boolean) {
+	const days = dayDiff(ymd(from, fromAllDay), ymd(to, toAllDay));
+	const clock = new Date(to);
+	return {
+		days,
+		map(x: number): number {
+			const p = ymd(x, fromAllDay);
+			if (toAllDay) return Date.UTC(p.y, p.m, p.d + days);
+			return new Date(p.y, p.m, p.d + days, clock.getHours(), clock.getMinutes(), clock.getSeconds()).getTime();
+		},
+	};
+}
+
+/** A rule's weekdays moved by `days` (a weekly MO,WE dragged a day later becomes TU,TH). */
+function shiftWeekdays(rrule: string, days: number, allDay: boolean): string {
+	const shift = ((days % 7) + 7) % 7;
+	const rule = parseRule(rrule);
+	if (!rule || shift === 0 || (!rule.byDay && !rule.nth)) return rrule;
+	if (rule.byDay) rule.byDay = rule.byDay.map((d) => (d + shift) % 7).sort((a, b) => a - b);
+	if (rule.nth) rule.nth = { ...rule.nth, day: (rule.nth.day + shift) % 7 };
+	return formatRule(rule, allDay);
+}
+
+/**
+ * Apply `input` (the edited values of occurrence `occ`) to the event or series.
+ * Returns false if the person backed out of the "which events?" question.
+ */
+export async function saveOccurrence(qc: QueryClient, occ: Occ, input: EventInput, scope?: Scope): Promise<boolean> {
+	const ev = occ.ev;
+	if (!ev.rrule) {
+		await api.updateEvent(ev.id, input);
+		await refreshEvents(qc);
+		toast("Event saved", { undo: () => restore(qc, ev) });
+		return true;
+	}
+	const s = scope ?? (await chooseScope("edit"));
+	if (!s) return false;
+	const allDay = !!ev.all_day;
+	const cut = s === "following" ? endBefore(ev.rrule, ev.start, occ.key, allDay) : null;
+	if (s === "this") {
+		await api.skipOccurrence(ev.id, occ.key);
+		await api.createEvent({ ...input, rrule: null, exdates: [] });
+	} else {
+		const shift = wallShift(occ.start, allDay, input.start, input.all_day);
+		const sameKind = input.all_day === allDay;
+		// An unchanged rule follows the move to another weekday; an edited one is taken as set.
+		const keepRule = input.rrule === ev.rrule;
+		const moveRule = (r: string | null | undefined) => (r && keepRule ? shiftWeekdays(r, shift.days, input.all_day) : (r ?? null));
+		if (s === "following" && cut) {
+			// The new series starts here, with the rest of the count and the
+			// removed dates that are still to come.
+			const rest = keepRule && ev.rrule ? ruleFrom(ev.rrule, ev.start, occ.key, allDay) : input.rrule;
+			await api.updateEvent(ev.id, { rrule: cut });
+			await api.createEvent({
+				...input,
+				rrule: moveRule(rest),
+				exdates: sameKind && keepRule ? ev.exdates.filter((x) => x > occ.key).map(shift.map) : [],
+			});
+		} else {
+			// All events (or "following" from the first one): shift the whole series
+			// by however far this occurrence moved, keeping removed dates in step.
+			const start = shift.map(ev.start);
+			await api.updateEvent(ev.id, {
+				...input,
+				rrule: moveRule(input.rrule),
+				start,
+				end: start + (input.end - input.start),
+				exdates: sameKind && keepRule ? ev.exdates.map(shift.map) : [],
+			});
+		}
+	}
+	await refreshEvents(qc);
+	toast(s === "this" ? "Event saved" : "Events saved", s === "all" || (s === "following" && !cut) ? { undo: () => restore(qc, ev) } : {});
+	return true;
+}
+
+/** Drag to a new time: same as editing the times. */
+export async function moveOccurrence(qc: QueryClient, occ: Occ, start: number, end: number) {
+	try {
+		return await saveOccurrence(qc, occ, { ...inputOf(occ.ev), start, end });
+	} catch (e) {
+		toastError(e);
+		await refreshEvents(qc);
+		return false;
+	}
+}
+
+export async function deleteOccurrence(qc: QueryClient, occ: Occ): Promise<boolean> {
+	const ev = occ.ev;
+	try {
+		if (!ev.rrule) {
+			await api.deleteEvent(ev.id);
+			await refreshEvents(qc);
+			toast("Event deleted", {
+				undo: async () => {
+					await api.createEvent(inputOf(ev)).catch(toastError);
+					await refreshEvents(qc);
+				},
+			});
+			return true;
+		}
+		const s = await chooseScope("delete");
+		if (!s) return false;
+		const cut = s === "following" ? endBefore(ev.rrule, ev.start, occ.key, !!ev.all_day) : null;
+		if (s === "this") await api.skipOccurrence(ev.id, occ.key);
+		else if (cut) await api.updateEvent(ev.id, { rrule: cut });
+		else await api.deleteEvent(ev.id);
+		await refreshEvents(qc);
+		const undo =
+			s === "this" || cut
+				? () => restore(qc, ev)
+				: async () => {
+						await api.createEvent(inputOf(ev)).catch(toastError);
+						await refreshEvents(qc);
+					};
+		toast(s === "this" ? "Event deleted" : "Events deleted", { undo });
+		return true;
+	} catch (e) {
+		toastError(e);
+		return false;
+	}
+}
+
+// ── tasks ──────────────────────────────────────────────────────────
+
+export async function updateTask(qc: QueryClient, task: Task, patch: TaskPatch, message?: string) {
+	try {
+		await api.updateTask(task.id, patch);
+		await refreshTasks(qc);
+		if (message) {
+			const back: TaskPatch = {};
+			for (const k of Object.keys(patch) as (keyof TaskPatch)[]) {
+				if (k === "completed") back.completed = task.completed_at !== null;
+				else (back as Record<string, unknown>)[k] = task[k as keyof Task];
+			}
+			toast(message, {
+				undo: async () => {
+					await api.updateTask(task.id, back).catch(toastError);
+					await refreshTasks(qc);
+				},
+			});
+		}
+	} catch (e) {
+		toastError(e);
+	}
+}
+
+export async function toggleTask(qc: QueryClient, task: Task) {
+	const done = task.completed_at === null;
+	await updateTask(qc, task, { completed: done }, done ? "Task completed" : "Task marked not done");
+}
+
+export async function deleteTask(qc: QueryClient, task: Task) {
+	try {
+		await api.deleteTask(task.id);
+		await refreshTasks(qc);
+		toast("Task deleted", {
+			undo: async () => {
+				const t = await api.createTask({ list_id: task.list_id, title: task.title, notes: task.notes, due: task.due, starred: !!task.starred }).catch(toastError);
+				if (t) await api.updateTask(t.id, { position: task.position, ...(task.completed_at ? { completed: true } : {}) }).catch(() => {});
+				await refreshTasks(qc);
+			},
+		});
+	} catch (e) {
+		toastError(e);
+	}
+}

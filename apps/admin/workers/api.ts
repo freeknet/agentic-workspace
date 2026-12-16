@@ -31,7 +31,7 @@ api.get("/me", (c) =>
 		teamDomain: c.env.TEAM_DOMAIN ?? null,
 		// The domain the apps run on, from Mail's address (mail.example.com → example.com).
 		domain: new URL(c.env.MAIL_URL).hostname.split(".").slice(1).join("."),
-		apps: { mail: c.env.MAIL_URL, drive: c.env.DRIVE_URL },
+		apps: { mail: c.env.MAIL_URL, drive: c.env.DRIVE_URL, calendar: c.env.CALENDAR_URL || null },
 	}),
 );
 

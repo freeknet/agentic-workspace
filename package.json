@@ -3,7 +3,7 @@
 	"private": true,
 	"license": "Apache-2.0",
 	"type": "module",
-	"description": "Mail, Drive and an admin console on Cloudflare Workers, behind Cloudflare Access.",
+	"description": "Mail, Drive, Calendar and an admin console on Cloudflare Workers, behind Cloudflare Access.",
 	"workspaces": ["packages/*", "apps/*"],
 	"scripts": {
 		"typecheck": "npm run typecheck --workspaces --if-present",
@@ -12,8 +12,9 @@
 		"build": "npm run build --workspaces --if-present",
 		"deploy:mail": "npm run deploy -w apps/mail",
 		"deploy:drive": "npm run deploy -w apps/drive",
+		"deploy:calendar": "npm run deploy -w apps/calendar",
 		"deploy:admin": "npm run deploy -w apps/admin",
-		"deploy": "npm run deploy:mail && npm run deploy:drive && npm run deploy:admin"
+		"deploy": "npm run deploy:mail && npm run deploy:drive && npm run deploy:calendar && npm run deploy:admin"
 	},
 	"engines": {
 		"node": ">=22.22"

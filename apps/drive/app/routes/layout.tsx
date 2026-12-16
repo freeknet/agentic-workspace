@@ -360,7 +360,7 @@ function Shell() {
 			<AppHeader
 				app="drive"
 				homeHref="/"
-				appUrls={{ mail: config?.mailUrl, admin: config?.adminUrl }}
+				appUrls={{ mail: config?.mailUrl, calendar: config?.calendarUrl, admin: config?.adminUrl }}
 				search={{
 					placeholder: "Search in Drive",
 					value: q,
