@@ -1,11 +1,12 @@
 # agentic-workspace
 
-Mail, Drive and an admin console for one domain, on Cloudflare Workers and the free plan, behind Cloudflare Access.
+Mail, Drive, Calendar and an admin console for one domain, on Cloudflare Workers and the free plan, behind Cloudflare Access.
 
 | App | Folder | What it is |
 | --- | --- | --- |
 | Mail | [`apps/mail`](apps/mail) | Webmail on your own domain: Email Routing in, Resend out, an AI agent, labels, contacts, offline reading, push notifications, an MCP server. |
 | Drive | [`apps/drive`](apps/drive) | Files in R2 with folders, sharing links, full-text search, and document and spreadsheet editing. Mail attaches from and saves to it. |
+| Calendar | [`apps/calendar`](apps/calendar) | Calendar and Tasks: day, week, month and schedule views, repeating events, .ics import and export, task lists with due dates on the calendar. |
 | Admin | [`apps/admin`](apps/admin) | A Workspace-style console: users (mailboxes), who can open each, storage, AI and sending use, Drive shares, an audit log. |
 
 Each app is its own Worker with its own `wrangler.jsonc`, domain and Access app, and deploys on its own. They talk over service bindings, which can't be reached from the internet.
@@ -35,10 +36,11 @@ Each app's README covers its first-time setup (R2 bucket, Access app, secrets). 
 ```sh
 npm run deploy:mail
 npm run deploy:drive
+npm run deploy:calendar
 npm run deploy:admin
 ```
 
-Deploy Mail and Drive before the console, so the entrypoints it binds exist. `npm run deploy` does all three in that order.
+Deploy Mail and Drive before the console, so the entrypoints it binds exist. `npm run deploy` does all four (Mail, Drive, Calendar, then the console).
 
 If your Cloudflare login has more than one account, set `CLOUDFLARE_ACCOUNT_ID` first; Wrangler can't pick one when it isn't interactive.
 

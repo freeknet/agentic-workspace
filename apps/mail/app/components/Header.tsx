@@ -64,7 +64,7 @@ export default function Header() {
 		<AppHeader
 			app="mail"
 			homeHref={inbox}
-			appUrls={{ drive: drive?.url, admin: config?.adminUrl }}
+			appUrls={{ drive: drive?.url, calendar: config?.calendarUrl, admin: config?.adminUrl }}
 			search={{
 				placeholder: "Search mail",
 				value: searchQuery,

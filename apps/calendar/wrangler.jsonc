@@ -1,0 +1,51 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "agentic-calendar",
+	"compatibility_date": "2026-11-01",
+	"main": "./workers/app.ts",
+	// Reachable only on its custom route, never a public *.workers.dev URL: those
+	// would bypass the Cloudflare Access app that guards the custom domain.
+	"workers_dev": false,
+	"preview_urls": false,
+	"observability": {
+		"enabled": true
+	},
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
+	"vars": {
+		// Who may use Calendar (comma-separated Access emails). Empty: anyone Access lets in.
+		// Each person has their own calendars and task lists either way.
+		"CALENDAR_USERS": "",
+		// Placeholders: put this deployment's values in wrangler.local.jsonc (git-ignored),
+		// which is merged over this file at build time. See wrangler.local.example.jsonc.
+		// Cloudflare Access: team domain and the audience tag of the "agentic-calendar"
+		// Access app (not secrets). The Worker fails closed without them.
+		"TEAM_DOMAIN": "https://your-team.cloudflareaccess.com",
+		"POLICY_AUD": "",
+		// The other apps, for the apps launcher (optional).
+		"MAIL_URL": "https://mail.example.com",
+		"DRIVE_URL": "https://drive.example.com",
+		"ADMIN_URL": "https://admin.example.com"
+	},
+	"routes": [
+		{ "pattern": "calendar.example.com", "custom_domain": true }
+	],
+	"durable_objects": {
+		"bindings": [
+			{
+				// One object per person (named by their Access email): calendars, events and tasks.
+				"name": "CALENDAR",
+				"class_name": "CalendarDO"
+			}
+		]
+	},
+	"migrations": [
+		{
+			"tag": "v1",
+			"new_sqlite_classes": [
+				"CalendarDO"
+			]
+		}
+	]
+}

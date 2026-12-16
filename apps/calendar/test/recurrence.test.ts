@@ -1,0 +1,89 @@
+import { describe, expect, it } from "vitest";
+import { DAY_MS, zonedToUtc } from "../shared/dates";
+import { endBefore, expand, formatRule, parseRule, seriesEnd } from "../shared/recurrence";
+
+const H = 3_600_000;
+const day = (y: number, m: number, d: number) => Date.UTC(y, m - 1, d);
+const allDay = (start: number, rrule: string | null, exdates: number[] = []) => ({ start, end: start + DAY_MS, all_day: 1, rrule, exdates });
+const keys = (occ: { start: number }[]) => occ.map((o) => new Date(o.start).toISOString().slice(0, 10));
+
+describe("parseRule", () => {
+	it("reads the supported subset and writes it back", () => {
+		expect(parseRule("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE")).toEqual({ freq: "WEEKLY", interval: 2, byDay: [1, 3] });
+		expect(parseRule("RRULE:FREQ=MONTHLY;BYDAY=-1FR")).toEqual({ freq: "MONTHLY", interval: 1, nth: { n: -1, day: 5 } });
+		expect(formatRule({ freq: "DAILY", interval: 1, count: 5 }, false)).toBe("FREQ=DAILY;COUNT=5");
+		expect(formatRule({ freq: "DAILY", interval: 3, until: day(2027, 1, 2) }, true)).toBe("FREQ=DAILY;INTERVAL=3;UNTIL=20270102");
+	});
+
+	it("refuses what it can't follow", () => {
+		expect(parseRule("FREQ=HOURLY")).toBeNull();
+		expect(parseRule("FREQ=MONTHLY;BYDAY=MO,TU")).toBeNull();
+		expect(parseRule("FREQ=DAILY;BYSETPOS=1")).toBeNull();
+		expect(parseRule("FREQ=DAILY;COUNT=2;UNTIL=20270101")).toBeNull();
+		expect(parseRule("")).toBeNull();
+	});
+});
+
+describe("expand", () => {
+	it("returns a one-off event only when it overlaps", () => {
+		const ev = { start: day(2027, 1, 5) + 9 * H, end: day(2027, 1, 5) + 10 * H, all_day: 0, rrule: null };
+		expect(expand(ev, day(2027, 1, 1), day(2027, 1, 8))).toHaveLength(1);
+		expect(expand(ev, day(2027, 1, 6), day(2027, 1, 8))).toHaveLength(0);
+	});
+
+	it("repeats daily with COUNT and skips removed occurrences", () => {
+		const ev = allDay(day(2027, 1, 1), "FREQ=DAILY;COUNT=5", [day(2027, 1, 3)]);
+		expect(keys(expand(ev, day(2026, 12, 1), day(2027, 2, 1)))).toEqual(["2027-01-01", "2027-01-02", "2027-01-04", "2027-01-05"]);
+	});
+
+	it("repeats weekly on chosen days, every other week", () => {
+		// Fri 2027-01-01.
+		const ev = allDay(day(2027, 1, 1), "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR");
+		expect(keys(expand(ev, day(2027, 1, 1), day(2027, 1, 30)))).toEqual(["2027-01-01", "2027-01-11", "2027-01-15", "2027-01-25", "2027-01-29"]);
+	});
+
+	it("repeats monthly on the day, skipping short months", () => {
+		const ev = allDay(day(2027, 1, 31), "FREQ=MONTHLY;COUNT=4");
+		expect(keys(expand(ev, day(2027, 1, 1), day(2028, 1, 1)))).toEqual(["2027-01-31", "2027-03-31", "2027-05-31", "2027-07-31"]);
+	});
+
+	it("repeats monthly on the nth or last weekday", () => {
+		const second = allDay(day(2027, 1, 12), "FREQ=MONTHLY;BYDAY=2TU;COUNT=3");
+		expect(keys(expand(second, day(2027, 1, 1), day(2028, 1, 1)))).toEqual(["2027-01-12", "2027-02-09", "2027-03-09"]);
+		const last = allDay(day(2027, 1, 29), "FREQ=MONTHLY;BYDAY=-1FR;COUNT=3");
+		expect(keys(expand(last, day(2027, 1, 1), day(2028, 1, 1)))).toEqual(["2027-01-29", "2027-02-26", "2027-03-26"]);
+	});
+
+	it("repeats yearly and stops at UNTIL", () => {
+		const ev = allDay(day(2024, 2, 29), "FREQ=YEARLY;UNTIL=20320301");
+		expect(keys(expand(ev, day(2024, 1, 1), day(2035, 1, 1)))).toEqual(["2024-02-29", "2028-02-29", "2032-02-29"]);
+	});
+
+	it("keeps COUNT across a range that starts later", () => {
+		const ev = allDay(day(2027, 1, 1), "FREQ=DAILY;COUNT=3");
+		expect(keys(expand(ev, day(2027, 1, 3), day(2027, 2, 1)))).toEqual(["2027-01-03"]);
+	});
+});
+
+describe("series helpers", () => {
+	it("finds where a series ends", () => {
+		expect(seriesEnd(allDay(day(2027, 1, 1), "FREQ=DAILY"))).toBeNull();
+		expect(seriesEnd(allDay(day(2027, 1, 1), "FREQ=DAILY;COUNT=3"))).toBe(day(2027, 1, 3) + 2 * DAY_MS);
+		expect(seriesEnd(allDay(day(2027, 1, 1), null))).toBe(day(2027, 1, 2));
+	});
+
+	it("cuts a series before an occurrence", () => {
+		const cut = endBefore("FREQ=DAILY;COUNT=10", day(2027, 1, 1), day(2027, 1, 4), true);
+		expect(cut).toBe("FREQ=DAILY;UNTIL=20270103");
+		expect(keys(expand(allDay(day(2027, 1, 1), cut), day(2027, 1, 1), day(2027, 2, 1)))).toEqual(["2027-01-01", "2027-01-02", "2027-01-03"]);
+		expect(endBefore("FREQ=DAILY", day(2027, 1, 1), day(2027, 1, 1), true)).toBeNull();
+	});
+});
+
+describe("zonedToUtc", () => {
+	it("converts wall-clock times in a zone, across DST", () => {
+		expect(zonedToUtc(2027, 1, 15, 9, 0, 0, "America/Chicago")).toBe(Date.UTC(2027, 0, 15, 15));
+		expect(zonedToUtc(2027, 7, 15, 9, 0, 0, "America/Chicago")).toBe(Date.UTC(2027, 6, 15, 14));
+		expect(zonedToUtc(2027, 7, 15, 9, 0, 0, "Not/AZone")).toBe(Date.UTC(2027, 6, 15, 9));
+	});
+});

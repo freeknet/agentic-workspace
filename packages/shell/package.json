@@ -3,7 +3,7 @@
 	"private": true,
 	"version": "0.0.0",
 	"type": "module",
-	"description": "The app shell, theme and service worker shared by Mail, Drive and the admin console.",
+	"description": "The app shell, theme and service worker shared by Mail, Drive, Calendar and the admin console.",
 	"exports": {
 		"./AccountMenu": "./src/AccountMenu.tsx",
 		"./AppHeader": "./src/AppHeader.tsx",

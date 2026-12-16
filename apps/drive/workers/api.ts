@@ -50,8 +50,8 @@ export function shareExpiry(days: number | null | undefined): number | null {
 	return Date.now() + Math.min(Math.max(d, 1), MAX_SHARE_DAYS) * 86_400_000;
 }
 
-/** Settings the browser needs: where the Mail app lives, for the app switcher. */
-api.get("/config", (c) => c.json({ mailUrl: c.env.MAIL_URL || null, adminUrl: c.env.ADMIN_URL || null }));
+/** Settings the browser needs: where the other apps live, for the app switcher. */
+api.get("/config", (c) => c.json({ mailUrl: c.env.MAIL_URL || null, adminUrl: c.env.ADMIN_URL || null, calendarUrl: c.env.CALENDAR_URL || null }));
 
 // ── browsing ───────────────────────────────────────────────────────
 

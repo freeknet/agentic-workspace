@@ -23,7 +23,8 @@
 		"TEAM_DOMAIN": "https://your-team.cloudflareaccess.com",
 		"POLICY_AUD": "",
 		"MAIL_URL": "https://mail.example.com",
-		"DRIVE_URL": "https://drive.example.com"
+		"DRIVE_URL": "https://drive.example.com",
+		"CALENDAR_URL": "https://calendar.example.com"
 	},
 	"routes": [
 		{ "pattern": "admin.example.com", "custom_domain": true }

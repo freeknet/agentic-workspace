@@ -1,7 +1,8 @@
-// Shared shell (packages/shell): used by Mail, Drive and the admin console.
+// Shared shell (packages/shell): used by Mail, Drive, Calendar and the admin console.
 import AddToDriveIcon from "@mui/icons-material/AddToDrive";
 import AdminPanelSettingsIcon from "@mui/icons-material/AdminPanelSettings";
 import AppsIcon from "@mui/icons-material/Apps";
+import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
 import MailIcon from "@mui/icons-material/Mail";
 import Box from "@mui/material/Box";
 import IconButton from "@mui/material/IconButton";
@@ -12,11 +13,12 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { useState } from "react";
 
-export type AppId = "mail" | "drive" | "admin";
+export type AppId = "mail" | "drive" | "calendar" | "admin";
 
 export const APP_BRANDS: Record<AppId, { name: string; color: string; icon: (size: number) => React.ReactNode }> = {
 	mail: { name: "Mail", color: "#ea4335", icon: (size) => <MailIcon sx={{ fontSize: size, color: "#ea4335" }} /> },
 	drive: { name: "Drive", color: "#1a73e8", icon: (size) => <AddToDriveIcon sx={{ fontSize: size, color: "#1a73e8" }} /> },
+	calendar: { name: "Calendar", color: "#0b8043", icon: (size) => <CalendarMonthIcon sx={{ fontSize: size, color: "#0b8043" }} /> },
 	admin: { name: "Admin", color: "#5f6368", icon: (size) => <AdminPanelSettingsIcon sx={{ fontSize: size, color: "#5f6368" }} /> },
 };
 

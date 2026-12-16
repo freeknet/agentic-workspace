@@ -164,7 +164,7 @@ app.onError((err, c) => {
 
 app.get("/api/v1/config", (c) => {
 	const policy = policyFor(c.env);
-	return c.json({ domains: policy.domains, emailAddresses: policy.fixed, mailboxCreation: policy.mode, adminUrl: c.env.ADMIN_URL || null });
+	return c.json({ domains: policy.domains, emailAddresses: policy.fixed, mailboxCreation: policy.mode, adminUrl: c.env.ADMIN_URL || null, calendarUrl: c.env.CALENDAR_URL || null });
 });
 
 // -- Mailboxes ------------------------------------------------------

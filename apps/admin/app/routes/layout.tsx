@@ -46,7 +46,7 @@ export default function Layout() {
 			<AppHeader
 				app="admin"
 				homeHref="/"
-				appUrls={{ mail: me?.apps.mail, drive: me?.apps.drive }}
+				appUrls={{ mail: me?.apps.mail, drive: me?.apps.drive, calendar: me?.apps.calendar }}
 				account={<AccountMenu fallback={me ? { name: me.name, email: me.email } : undefined} />}
 				onMenuClick={() => toggleSidebar(() => setMobileOpen(true))}
 			/>

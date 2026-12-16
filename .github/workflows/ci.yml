@@ -35,6 +35,6 @@ jobs:
         run: npm run build
       - name: Deploy dry run
         run: |
-          for app in mail drive admin; do
+          for app in mail drive calendar admin; do
             (cd apps/$app && npx wrangler deploy --dry-run)
           done
