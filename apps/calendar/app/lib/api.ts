@@ -62,7 +62,7 @@ export const api = {
 	searchEvents: (q: string) => request<{ events: CalendarEvent[] }>("GET", `/api/events/search?q=${encodeURIComponent(q)}`).then((r) => r.events),
 	event: (id: string) => request<CalendarEvent>("GET", `/api/events/${id}`),
 	/** `override_of`: the new event replaces that occurrence of the series ("this event only"). */
-	createEvent: (e: EventInput & { override_of?: { series_id: string; occurrence: number } }) => request<CalendarEvent>("POST", "/api/events", e),
+	createEvent: (e: EventInput & { override_of?: { series_id: string; occurrence: number }; split_of?: { series_id: string; from: number } }) => request<CalendarEvent>("POST", "/api/events", e),
 	updateEvent: (id: string, patch: Partial<EventInput>) => request<CalendarEvent>("PATCH", `/api/events/${id}`, patch),
 	skipOccurrence: (id: string, occurrence: number) => request<CalendarEvent>("POST", `/api/events/${id}/skip`, { occurrence }),
 	/** Deletes an event (a series with its edited occurrences); returns them for undo. */

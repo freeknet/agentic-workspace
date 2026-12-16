@@ -74,7 +74,9 @@ export function daysBetween(a: Date, b: Date): number {
 
 /** Whether `timeZone` is an IANA zone this runtime knows. */
 export function isTimeZone(timeZone: string): boolean {
-	return timeZone.length <= 64 && zoneFormat(timeZone) !== null;
+	// Names only ("Europe/Berlin", "UTC", "Etc/GMT+5"): Intl also takes "+05:00",
+	// whose colon would break a TZID line in an export.
+	return timeZone.length <= 64 && /^[A-Za-z][A-Za-z0-9_+\-/]*$/.test(timeZone) && zoneFormat(timeZone) !== null;
 }
 
 const formats = new Map<string, Intl.DateTimeFormat | null>();
@@ -136,6 +138,29 @@ export function zonedToUtc(y: number, mo: number, d: number, h: number, mi: numb
 	const fits = (t: number) => t + zoneOffset(t, timeZone) === wall;
 	const ok = [before, after].filter(fits);
 	return ok.length ? Math.min(...ok) : before;
+}
+
+/** The day (YYYY-MM-DD) an instant falls on: on `timeZone`'s clock, or the browser's without one. */
+export function dayKeyIn(ms: number, timeZone?: string | null): string {
+	if (!timeZone) return dayKey(new Date(ms));
+	const w = wallTime(ms, timeZone);
+	return `${String(w.y).padStart(4, "0")}-${pad(w.m)}-${pad(w.d)}`;
+}
+
+/** The last second of a day key on `timeZone`'s clock (the browser's without one), in ms. */
+export function endOfDayIn(day: string, timeZone?: string | null): number {
+	const [y, m, d] = day.split("-").map(Number);
+	if (!timeZone) return new Date(y, m - 1, d, 23, 59, 59).getTime();
+	return zonedToUtc(y, m, d, 23, 59, 59, timeZone);
+}
+
+/** The zone's canonical name ("Asia/Calcutta" → "Asia/Kolkata"), to compare zones. */
+export function canonicalZone(timeZone: string): string {
+	try {
+		return new Intl.DateTimeFormat("en-US", { timeZone }).resolvedOptions().timeZone;
+	} catch {
+		return timeZone;
+	}
 }
 
 /**

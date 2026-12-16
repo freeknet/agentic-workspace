@@ -31,7 +31,13 @@ api.use("*", async (c, next) => {
 // Bodies are read only up to a limit (even without Content-Length); an import, a whole .ics file, may be bigger.
 const tooBig = bodyLimit({ maxSize: 256 * 1024, onError: (c) => c.json({ error: "That request is too big" }, 413) });
 const fileTooBig = bodyLimit({ maxSize: MAX_IMPORT_BYTES, onError: (c) => c.json({ error: "That file is too big (5 MB at most)" }, 413) });
-api.use("*", async (c, next) => (c.req.method === "POST" && /\/import$/.test(c.req.path) ? fileTooBig(c, next) : tooBig(c, next)));
+// An undo sends back everything a delete removed: a series and up to thousands of its occurrences.
+const restoreTooBig = bodyLimit({ maxSize: 32 * 1024 * 1024, onError: (c) => c.json({ error: "That request is too big" }, 413) });
+api.use("*", async (c, next) => {
+	if (c.req.method === "POST" && /\/import$/.test(c.req.path)) return fileTooBig(c, next);
+	if (c.req.method === "POST" && /\/events\/restore$/.test(c.req.path)) return restoreTooBig(c, next);
+	return tooBig(c, next);
+});
 
 /** The signed-in person's object; fails closed if the middleware didn't set an owner. */
 function store(c: { env: Env; get: (k: "owner") => string | undefined }) {
@@ -138,8 +144,11 @@ api.get("/events/:id", async (c) => c.json(await store(c).getEvent(id.parse(c.re
 
 /** `override_of` makes the new event replace one occurrence of a series ("this event only"). */
 api.post("/events", async (c) => {
-	const { override_of, ...e } = await body(c, z.object({ ...eventFields, override_of: z.object({ series_id: id, occurrence: instant }).optional() }));
-	return c.json(await store(c).createEvent(e, undefined, false, null, override_of), 201);
+	const { override_of, split_of, ...e } = await body(
+		c,
+		z.object({ ...eventFields, override_of: z.object({ series_id: id, occurrence: instant }).optional(), split_of: z.object({ series_id: id, from: instant }).optional() }),
+	);
+	return c.json(await store(c).createEvent(e, undefined, false, null, override_of, split_of), 201);
 });
 
 /** Undo a delete: the events exactly as DELETE returned them. */
@@ -160,7 +169,7 @@ const storedEvent = z.object({
 });
 
 api.post("/events/restore", async (c) => {
-	const b = await body(c, z.object({ events: z.array(storedEvent).min(1).max(1001) }));
+	const b = await body(c, z.object({ events: z.array(storedEvent).min(1).max(20_000) }));
 	return c.json({ restored: await store(c).restoreEvents(b.events) });
 });
 

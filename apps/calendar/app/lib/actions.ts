@@ -3,7 +3,7 @@
  * repeating series can apply (this one, this and following, all).
  */
 import type { QueryClient } from "@tanstack/react-query";
-import { wallTime, zonedToUtc } from "shared/dates";
+import { dayKeyIn, dayKeyToUtc, endOfDayIn, utcDayKey, wallTime, zonedToUtc } from "shared/dates";
 import { endBefore, formatRule, parseRule, ruleFrom, type Zone, zoneOf } from "shared/recurrence";
 import { api, type CalendarEvent, type EventInput, type Task, type TaskPatch } from "./api";
 import type { Occ } from "./occurrences";
@@ -90,14 +90,39 @@ function wallShift(from: number, fromZone: Zone, to: number, toZone: Zone) {
 	};
 }
 
-/** A rule's weekdays moved by `days` (a weekly MO,WE dragged a day later becomes TU,TH). */
-function shiftWeekdays(rrule: string, days: number, allDay: boolean): string {
+/**
+ * A rule's weekdays moved by `days` (a weekly MO,WE dragged a day later
+ * becomes TU,TH). A monthly "nth weekday" rule is re-read from where the
+ * occurrence landed (`at`, on `zone`'s clock): the 2nd Tuesday dragged to the
+ * Friday three days later is the 3rd Friday, not the 2nd.
+ */
+function shiftWeekdays(rrule: string, days: number, allDay: boolean, at: number, zone: Zone): string {
 	const shift = ((days % 7) + 7) % 7;
 	const rule = parseRule(rrule);
-	if (!rule || shift === 0 || (!rule.byDay && !rule.nth)) return rrule;
-	if (rule.byDay) rule.byDay = rule.byDay.map((d) => (d + shift) % 7).sort((a, b) => a - b);
-	if (rule.nth) rule.nth = { ...rule.nth, day: (rule.nth.day + shift) % 7 };
+	if (!rule || days === 0 || (!rule.byDay && !rule.nth)) return rrule;
+	if (rule.byDay && shift) rule.byDay = rule.byDay.map((d) => (d + shift) % 7).sort((a, b) => a - b);
+	if (rule.nth) {
+		const [y, m, d] = (zone === "utc" ? utcDayKey(at) : dayKeyIn(at, zone === "local" ? null : zone)).split("-").map(Number);
+		const dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
+		const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+		const last = d + 7 > dim;
+		const n = Math.ceil(d / 7);
+		rule.nth = { day: dow, n: last && (rule.nth.n === -1 || n === 5) ? -1 : n };
+	}
 	return formatRule(rule, allDay);
+}
+
+/**
+ * A rule's UNTIL read again when an event switches between all-day and timed:
+ * the same last day, written the way the new kind keeps it (a UTC date, or
+ * the end of that day on the series' clock).
+ */
+function convertUntil(rrule: string, from: Zone, to: Zone): string {
+	const rule = parseRule(rrule);
+	if (!rule || rule.until === undefined || (from === "utc") === (to === "utc")) return rrule;
+	const day = from === "utc" ? utcDayKey(rule.until) : dayKeyIn(rule.until, from === "local" ? null : from);
+	rule.until = to === "utc" ? dayKeyToUtc(day) : endOfDayIn(day, to === "local" ? null : to);
+	return formatRule(rule, to === "utc");
 }
 
 /**
@@ -132,18 +157,20 @@ export async function saveOccurrence(qc: QueryClient, occ: Occ, input: EventInpu
 		const sameKind = input.all_day === allDay;
 		// An unchanged rule follows the move to another weekday; an edited one is taken as set.
 		const keepRule = input.rrule === ev.rrule;
-		const moveRule = (r: string | null | undefined) => (r && keepRule ? shiftWeekdays(r, shift.days, input.all_day) : (r ?? null));
+		const moveRule = (r: string | null | undefined) => (r && keepRule ? shiftWeekdays(convertUntil(r, fromZone, toZone), shift.days, input.all_day, input.start, toZone) : (r ?? null));
 		if (s === "following" && cut) {
 			// The new series starts here, with the rest of the count and the
 			// removed dates that are still to come.
 			const rest = keepRule && ev.rrule ? ruleFrom(ev.rrule, ev.start, occ.key, allDay, fromZone) : input.rrule;
-			await api.updateEvent(ev.id, { rrule: cut });
+			// The new series first, so edited occurrences still to come can move to it before the cut.
 			await api.createEvent({
 				...input,
 				tz,
 				rrule: moveRule(rest),
 				exdates: sameKind && keepRule ? ev.exdates.filter((x) => x > occ.key).map(shift.map) : [],
+				split_of: { series_id: ev.id, from: occ.key },
 			});
+			await api.updateEvent(ev.id, { rrule: cut });
 		} else {
 			// All events (or "following" from the first one): shift the whole series
 			// by however far this occurrence moved, keeping removed dates in step.
