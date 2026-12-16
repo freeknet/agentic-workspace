@@ -34,6 +34,17 @@ export type CalendarEvent = {
 	exdates: number[];
 	/** iCalendar UID, kept so re-importing the same file updates instead of duplicating. */
 	uid: string;
+	/**
+	 * IANA time zone a timed series repeats in (its 9:00 is 9:00 there), or
+	 * null to use the viewer's own zone. Ignored for all-day events.
+	 */
+	tz: string | null;
+	/**
+	 * Set on an event that replaces one occurrence of a series (a moved or
+	 * edited "this event only"): the original start of that occurrence. Such an
+	 * event shares the series' `uid`, as RECURRENCE-ID does in iCalendar.
+	 */
+	recurrence_id: number | null;
 	created_at: number;
 	updated_at: number;
 };

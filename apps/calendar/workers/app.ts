@@ -46,7 +46,7 @@ app.use("*", async (c, next) => {
 	let payload: JWTPayload;
 	try {
 		const { issuer, jwks } = jwksFor(TEAM_DOMAIN);
-		({ payload } = await jwtVerify(token, jwks, { issuer, audience: POLICY_AUD }));
+		({ payload } = await jwtVerify(token, jwks, { issuer, audience: POLICY_AUD, algorithms: ["RS256"], clockTolerance: 5 }));
 	} catch {
 		return c.text("Invalid or expired Access token", 403);
 	}
@@ -64,13 +64,18 @@ app.use("*", async (c, next) => {
 // the API is covered on its own too).
 app.use("*", sameOriginOnly);
 
-// Clickjacking: no other site may frame the app.
+// Clickjacking (no other site may frame the app), plus the usual hardening.
+// The CSP leaves scripts alone (React Router inlines its hydration data) but
+// stops <base> and form hijacks and plugins.
 app.use("*", async (c, next) => {
 	await next();
-	if (c.res.headers.has("Content-Security-Policy")) return;
 	const res = new Response(c.res.body, c.res);
-	res.headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+	if (!res.headers.has("Content-Security-Policy")) res.headers.set("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'");
 	res.headers.set("X-Frame-Options", "DENY");
+	res.headers.set("X-Content-Type-Options", "nosniff");
+	res.headers.set("Referrer-Policy", "same-origin");
+	res.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()");
+	if (!import.meta.env.DEV) res.headers.set("Strict-Transport-Security", "max-age=31536000");
 	c.res = res;
 });
 
