@@ -65,7 +65,7 @@ describe("events", () => {
 		expect(march.map((e: any) => e.id)).toEqual([ev.id]);
 		expect((await call("GET", `/api/events?from=${day(2027, 5, 1)}&to=${day(2027, 6, 1)}`)).data.events).toEqual([]);
 		expect((await call("PATCH", `/api/events/${ev.id}`, { title: "Review" })).data.title).toBe("Review");
-		expect((await call("DELETE", `/api/events/${ev.id}`)).status).toBe(204);
+		expect((await call("DELETE", `/api/events/${ev.id}`)).status).toBe(200);
 		expect((await call("GET", `/api/events/${ev.id}`)).status).toBe(404);
 	});
 
@@ -149,23 +149,25 @@ describe("ics", () => {
 	it("imports events, updates them on re-import and exports them", async () => {
 		const cal = await firstCalendar();
 		const r = (await call("POST", `/api/calendars/${cal.id}/import?tz=UTC`, ICS)).data;
-		expect(r).toMatchObject({ created: 3, updated: 0, skipped: 1, simplified: 1, name: "Holidays" });
+		// The moved occurrence (RECURRENCE-ID) is kept as its own event.
+		expect(r).toMatchObject({ created: 4, updated: 0, skipped: 0, simplified: 1, name: "Holidays" });
 		const events = (await call("GET", `/api/events?from=${day(2027, 1, 1)}&to=${day(2027, 3, 1)}`)).data.events;
 		const ny = events.find((e: any) => e.uid === "one@example");
 		expect(ny).toMatchObject({ title: "New Year, again", all_day: 1, start: day(2027, 1, 1), end: day(2027, 1, 2) });
 		const plan = events.find((e: any) => e.uid === "two@example");
-		expect(plan).toMatchObject({ start: Date.UTC(2027, 0, 15, 15), end: Date.UTC(2027, 0, 15, 16, 30), rrule: "FREQ=MONTHLY;COUNT=3", exdates: [Date.UTC(2027, 1, 15, 15)] });
+		expect(plan).toMatchObject({ start: Date.UTC(2027, 0, 15, 15), end: Date.UTC(2027, 0, 15, 16, 30), rrule: "FREQ=MONTHLY;COUNT=3", tz: "America/Chicago", exdates: [Date.UTC(2027, 1, 15, 15), Date.UTC(2027, 2, 15, 14)] });
 		expect(plan.title).toContain("written back out");
 		expect(events.find((e: any) => e.uid === "three@example").rrule).toBeNull();
 
-		expect((await call("POST", `/api/calendars/${cal.id}/import`, ICS)).data).toMatchObject({ created: 0, updated: 3 });
+		expect((await call("POST", `/api/calendars/${cal.id}/import`, ICS)).data).toMatchObject({ created: 0, updated: 4 });
 
 		const out = await call("GET", `/api/calendars/${cal.id}/export.ics`);
 		expect(out.headers.get("content-type")).toContain("text/calendar");
 		expect(out.data).toContain("SUMMARY:New Year\\, again");
 		expect(out.data).toContain("DTSTART;VALUE=DATE:20270101");
 		expect(out.data).toContain("RRULE:FREQ=MONTHLY;COUNT=3");
-		expect(out.data).toContain("EXDATE:20270215T150000Z");
+		expect(out.data).toContain("EXDATE;TZID=America/Chicago:20270215T090000");
+		expect(out.data).toContain("RECURRENCE-ID;TZID=America/Chicago:20270315T090000");
 		expect((out.data as string).split("\r\n").every((l) => new TextEncoder().encode(l).length <= 75)).toBe(true);
 	});
 
@@ -257,8 +259,9 @@ describe("review fixes", () => {
 		await call("POST", `/api/calendars/${cal.id}/import?tz=America/New_York`, ics);
 		const ev = (await call("GET", `/api/events/search?q=Standup`)).data.events[0];
 		expect(ev.start).toBe(Date.UTC(2027, 0, 15, 8));
-		// The 17th ends at midnight in New York, 05:00 UTC on the 18th.
-		expect(ev.rrule).toBe("FREQ=DAILY;UNTIL=20270118T045959Z");
+		expect(ev.tz).toBe("Europe/Berlin");
+		// The 17th ends at midnight in the event's own zone (Berlin), 23:00 UTC.
+		expect(ev.rrule).toBe("FREQ=DAILY;UNTIL=20270117T225959Z");
 	});
 
 	it("measures the import limit in bytes and bounds task positions", async () => {
@@ -271,3 +274,100 @@ describe("review fixes", () => {
 	});
 });
 
+
+describe("occurrence overrides, time zones and search", () => {
+	const wrap = (...lines: string[]) => ["BEGIN:VCALENDAR", "VERSION:2.0", ...lines, "END:VCALENDAR"].join("\r\n");
+	const range = `from=${day(2027, 3, 1)}&to=${day(2027, 5, 1)}`;
+
+	it("imports moved and cancelled occurrences, re-imports without duplicates, exports them back", async () => {
+		const cal = (await call("POST", "/api/calendars", { name: "Imported" })).data;
+		const ics = wrap(
+			// Overrides may come before their series.
+			"BEGIN:VEVENT", "UID:weekly@x", "RECURRENCE-ID;TZID=Europe/Berlin:20270329T090000", "DTSTART;TZID=Europe/Berlin:20270330T140000", "DTEND;TZID=Europe/Berlin:20270330T150000", "SUMMARY:Sync (moved)", "END:VEVENT",
+			"BEGIN:VEVENT", "UID:weekly@x", "DTSTART;TZID=Europe/Berlin:20270322T090000", "DTEND;TZID=Europe/Berlin:20270322T100000", "RRULE:FREQ=WEEKLY;COUNT=4", "SUMMARY:Sync", "END:VEVENT",
+			"BEGIN:VEVENT", "UID:weekly@x", "RECURRENCE-ID;TZID=Europe/Berlin:20270405T090000", "DTSTART;TZID=Europe/Berlin:20270405T090000", "STATUS:CANCELLED", "SUMMARY:Sync", "END:VEVENT",
+		);
+		const r = await call("POST", `/api/calendars/${cal.id}/import?tz=UTC`, ics);
+		expect(r.data).toMatchObject({ created: 2, skipped: 0 });
+		const mine = async () => (await call("GET", `/api/events?${range}`)).data.events.filter((e: any) => e.calendar_id === cal.id);
+		let events = await mine();
+		const series = events.find((e: any) => e.rrule);
+		const moved = events.find((e: any) => !e.rrule);
+		expect(series).toMatchObject({ tz: "Europe/Berlin", start: Date.UTC(2027, 2, 22, 8), recurrence_id: null });
+		// The 29th is after DST starts (28 March), so 09:00 in Berlin is 07:00 UTC.
+		expect(series.exdates.sort()).toEqual([Date.UTC(2027, 2, 29, 7), Date.UTC(2027, 3, 5, 7)]);
+		expect(moved).toMatchObject({ uid: "weekly@x", recurrence_id: Date.UTC(2027, 2, 29, 7), start: Date.UTC(2027, 2, 30, 12), title: "Sync (moved)" });
+
+		// The same file again changes nothing.
+		expect((await call("POST", `/api/calendars/${cal.id}/import?tz=UTC`, ics)).data).toMatchObject({ created: 0 });
+		expect(await mine()).toHaveLength(2);
+
+		const out = (await call("GET", `/api/calendars/${cal.id}/export.ics`)).data as string;
+		expect(out).toContain("BEGIN:VTIMEZONE\r\nTZID:Europe/Berlin");
+		expect(out).toContain("TZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200");
+		expect(out).toContain("DTSTART;TZID=Europe/Berlin:20270322T090000");
+		expect(out).toContain("RECURRENCE-ID;TZID=Europe/Berlin:20270329T090000");
+		expect(out).toContain("EXDATE;TZID=Europe/Berlin:20270405T090000");
+
+		// Deleting the series takes its moved occurrence along; undo brings both back.
+		const del = await call("DELETE", `/api/events/${series.id}`);
+		expect(del.data.deleted.map((e: any) => e.id).sort()).toEqual([series.id, moved.id].sort());
+		expect(await mine()).toEqual([]);
+		expect((await call("POST", "/api/events/restore", { events: del.data.deleted })).data).toEqual({ restored: 2 });
+		events = await mine();
+		expect(events.map((e: any) => e.id).sort()).toEqual([series.id, moved.id].sort());
+	});
+
+	it("links a 'this event only' edit to its series", async () => {
+		const cal = await firstCalendar();
+		const s = (await call("POST", "/api/events", { calendar_id: cal.id, title: "Daily", all_day: false, start: day(2027, 3, 1) + 9 * H, end: day(2027, 3, 1) + 10 * H, rrule: "FREQ=DAILY;COUNT=5", tz: "America/New_York" })).data;
+		expect(s.tz).toBe("America/New_York");
+		const occurrence = day(2027, 3, 3) + 9 * H;
+		const o = await call("POST", "/api/events", { calendar_id: cal.id, title: "Daily (late)", all_day: false, start: occurrence + 2 * H, end: occurrence + 3 * H, override_of: { series_id: s.id, occurrence } });
+		expect(o.status).toBe(201);
+		expect(o.data).toMatchObject({ uid: s.uid, recurrence_id: occurrence, rrule: null });
+		expect((await call("GET", `/api/events/${s.id}`)).data.exdates).toEqual([occurrence]);
+		expect((await call("DELETE", `/api/events/${s.id}`)).data.deleted).toHaveLength(2);
+		expect((await call("GET", `/api/events/${o.data.id}`)).status).toBe(404);
+	});
+
+	it("searches whatever the case or accents, in events and tasks", async () => {
+		const cal = await firstCalendar();
+		await call("POST", "/api/events", { calendar_id: cal.id, title: "Ärger im Büro", all_day: true, start: day(2027, 6, 1), end: day(2027, 6, 2) });
+		for (const q of ["ärger", "ÄRGER", "arger", "büro BURO"]) {
+			expect((await call("GET", `/api/events/search?q=${encodeURIComponent(q)}`)).data.events.map((e: any) => e.title)).toEqual(["Ärger im Büro"]);
+		}
+		const list = await firstList();
+		await call("POST", "/api/tasks", { list_id: list.id, title: "Überweisung", notes: "Miete für Café" });
+		expect((await call("GET", `/api/tasks/search?q=${encodeURIComponent("café")}`)).data.tasks.map((t: any) => t.title)).toEqual(["Überweisung"]);
+		expect((await call("GET", "/api/tasks/search?q=uberweisung")).data.tasks[0]).not.toHaveProperty("search");
+	});
+});
+
+describe("hardening", () => {
+	it("refuses rules that could smuggle lines into an export", async () => {
+		const cal = await firstCalendar();
+		const base = { calendar_id: cal.id, title: "x", all_day: false, start: day(2027, 1, 4) + 9 * H, end: day(2027, 1, 4) + 10 * H };
+		expect((await call("POST", "/api/events", { ...base, rrule: "FREQ=DAILY;INTERVAL=2\r\nATTENDEE:mailto:x@example.com" })).status).toBe(400);
+		expect((await call("POST", "/api/events", { ...base, rrule: "FREQ=DAILY;INTERVAL= 2" })).status).toBe(400);
+		// Accepted rules are stored the way this app writes them.
+		expect((await call("POST", "/api/events", { ...base, rrule: "rrule:freq=weekly;byday=we,mo" })).data.rrule).toBe("FREQ=WEEKLY;BYDAY=MO,WE");
+		expect((await call("POST", "/api/events", { ...base, tz: "Mars/Olympus" })).status).toBe(400);
+	});
+
+	it("caps JSON bodies and sends hardening headers", async () => {
+		const res = await call("POST", "/api/lists", { name: "x".repeat(300_000) });
+		expect(res.status).toBe(413);
+		const ok = await call("GET", "/api/calendars");
+		expect(ok.headers.get("cache-control")).toBe("private, no-store");
+		expect(ok.headers.get("x-content-type-options")).toBe("nosniff");
+	});
+
+	it("falls back to UTC for an unknown import zone", async () => {
+		const cal = await firstCalendar();
+		const ics = ["BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:float@x", "DTSTART:20270301T090000", "SUMMARY:Floating", "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+		const r = await call("POST", `/api/calendars/${cal.id}/import?tz=${encodeURIComponent("Not/AZone")}`, ics);
+		expect(r.status).toBe(200);
+		expect((await call("GET", "/api/events/search?q=Floating")).data.events[0].start).toBe(Date.UTC(2027, 2, 1, 9));
+	});
+});

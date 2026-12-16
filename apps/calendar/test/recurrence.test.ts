@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DAY_MS, zonedToUtc } from "../shared/dates";
+import { DAY_MS, foldText, zonedToUtc } from "../shared/dates";
+import { vtimezone } from "../shared/ics";
 import { endBefore, expand, formatRule, parseRule, ruleFrom, seriesEnd } from "../shared/recurrence";
 
 const H = 3_600_000;
@@ -118,5 +119,50 @@ describe("review fixes", () => {
 		expect(zonedToUtc(2027, 3, 14, 2, 30, 0, "America/New_York")).toBe(Date.UTC(2027, 2, 14, 7, 30));
 		// 1:30 on Nov 7 2027 happens twice; the first (EDT) wins.
 		expect(zonedToUtc(2027, 11, 7, 1, 30, 0, "America/New_York")).toBe(Date.UTC(2027, 10, 7, 5, 30));
+	});
+});
+
+describe("own time zones", () => {
+	const at = (tz: string) => ({ end: 0, all_day: 0, tz });
+	it("repeats a timed series at its wall time in its own zone, across DST", () => {
+		const start = Date.UTC(2027, 2, 22, 8); // Monday 09:00 in Berlin
+		const ev = { ...at("Europe/Berlin"), start, end: start + H, rrule: "FREQ=WEEKLY;COUNT=3" };
+		expect(expand(ev, day(2027, 3, 1), day(2027, 5, 1)).map((o) => o.start)).toEqual([start, Date.UTC(2027, 2, 29, 7), Date.UTC(2027, 3, 5, 7)]);
+		// A monthly series on the 31st in Los Angeles stays on the 31st there.
+		const la31 = zonedToUtc(2027, 1, 31, 22, 0, 0, "America/Los_Angeles");
+		const monthly = expand({ ...at("America/Los_Angeles"), start: la31, end: la31 + H, rrule: "FREQ=MONTHLY;COUNT=3" }, day(2027, 1, 1), day(2027, 6, 2));
+		expect(monthly.map((o) => o.start)).toEqual([la31, zonedToUtc(2027, 3, 31, 22, 0, 0, "America/Los_Angeles"), zonedToUtc(2027, 5, 31, 22, 0, 0, "America/Los_Angeles")]);
+		expect(ruleFrom("FREQ=MONTHLY;COUNT=3", la31, zonedToUtc(2027, 3, 31, 22, 0, 0, "America/Los_Angeles"), false, "America/Los_Angeles")).toBe("FREQ=MONTHLY;COUNT=2");
+	});
+
+	it("jumps ahead in long series instead of stepping from the start", () => {
+		const start = Date.UTC(1901, 0, 1, 9);
+		const occ = expand({ start, end: start + H, all_day: 0, rrule: "FREQ=DAILY", tz: "UTC" }, day(2150, 6, 1), day(2150, 6, 8));
+		expect(occ.map((o) => o.start)).toEqual(Array.from({ length: 7 }, (_, i) => Date.UTC(2150, 5, 1 + i, 9)));
+		const weekly = expand(allDay(day(1901, 1, 7), "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH"), day(2150, 6, 1), day(2150, 7, 1));
+		const plain = expand(allDay(day(1901, 1, 7), "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH;UNTIL=21500701"), day(2150, 6, 1), day(2150, 7, 1));
+		expect(keys(weekly)).toEqual(keys(plain));
+		expect(weekly.length).toBeGreaterThan(3);
+	});
+
+	it("bounds long counts cheaply", () => {
+		const start = day(2027, 1, 1);
+		const end = seriesEnd(allDay(start, "FREQ=DAILY;COUNT=5000")) as number;
+		expect(end).toBeGreaterThanOrEqual(day(2027, 1, 1) + 5000 * DAY_MS);
+		expect(seriesEnd(allDay(day(2028, 2, 29), "FREQ=YEARLY;COUNT=500"))).toBeNull();
+	});
+
+	it("rejects rule text with spaces or line breaks", () => {
+		expect(parseRule("FREQ=DAILY;INTERVAL= 2")).toBeNull();
+		expect(parseRule("FREQ=DAILY;INTERVAL=2\r\nATTENDEE:x")).toBeNull();
+		expect(parseRule("FREQ=DAILY=1")).toBeNull();
+	});
+
+	it("folds text for search and writes VTIMEZONE observances", () => {
+		expect(foldText("Ärger im BÜRO, Café")).toBe("arger im buro, cafe");
+		const vt = vtimezone("Europe/Berlin", 2027, 2027).join("\n");
+		expect(vt).toContain("BEGIN:DAYLIGHT\nDTSTART:20270328T020000\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0200");
+		expect(vt).toContain("BEGIN:STANDARD\nDTSTART:20271031T030000\nTZOFFSETFROM:+0200\nTZOFFSETTO:+0100");
+		expect(vtimezone("Asia/Tokyo", 2027, 2028).filter((l) => l.startsWith("BEGIN:"))).toEqual(["BEGIN:VTIMEZONE", "BEGIN:STANDARD"]);
 	});
 });

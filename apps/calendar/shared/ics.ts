@@ -3,7 +3,7 @@
  * calendar in from Google Calendar or Outlook and back out again.
  */
 
-import { DAY_MS, isTimeZone, zonedToUtc } from "./dates";
+import { DAY_MS, isTimeZone, wallTime, zonedToUtc, zoneOffset } from "./dates";
 import { parseRule } from "./recurrence";
 import { MAX_TEXT, MAX_TITLE } from "./types";
 
@@ -17,13 +17,19 @@ export type IcsEvent = {
 	end: number;
 	rrule: string | null;
 	exdates: number[];
+	/** The zone a timed event's DTSTART was written in (TZID), or null. */
+	tz: string | null;
+	/** Original start of the occurrence this event replaces (RECURRENCE-ID), or null. */
+	recurrence_id: number | null;
+	/** A cancelled occurrence of a series: only removes that occurrence. */
+	cancelled?: boolean;
 };
 
 export type IcsParseResult = {
 	events: IcsEvent[];
 	/** Calendar name from X-WR-CALNAME, if any. */
 	name: string | null;
-	/** Events skipped (no start, cancelled, or an occurrence override). */
+	/** Events skipped (no start, or cancelled). */
 	skipped: number;
 	/** Repeat rules this app can't follow, imported as their first occurrence only. */
 	simplified: number;
@@ -123,12 +129,17 @@ const WINDOWS_ZONES: Record<string, string> = {
  * "/vendor/.../Europe/London" path; otherwise the importer's own zone.
  */
 function resolveZone(tzid: string | undefined, fallback: string): string {
-	if (!tzid) return fallback;
+	return zoneOf(tzid) ?? fallback;
+}
+
+/** The IANA zone a TZID names, or null if it names none this runtime knows. */
+function zoneOf(tzid: string | undefined): string | null {
+	if (!tzid) return null;
 	const name = tzid.replace(/^"|"$/g, "").trim();
 	if (isTimeZone(name)) return name;
 	if (WINDOWS_ZONES[name]) return WINDOWS_ZONES[name];
 	const tail = name.split("/").filter(Boolean).slice(-2).join("/");
-	return tail && isTimeZone(tail) ? tail : fallback;
+	return tail && isTimeZone(tail) ? tail : null;
 }
 
 /** Day of month (1–31) and month (1–12) of an instant on `timeZone`'s clock. */
@@ -197,13 +208,19 @@ export function parseIcs(text: string, timeZone = "UTC"): IcsParseResult {
 
 function toEvent(props: Prop[], zone: string, result: IcsParseResult): IcsEvent | null {
 	const get = (n: string) => props.find((p) => p.name === n);
-	// An override of one occurrence of a series: this app doesn't keep those.
-	if (get("RECURRENCE-ID")) return null;
-	if (get("STATUS")?.value.toUpperCase() === "CANCELLED") return null;
+	// An override of one occurrence of a series: kept as its own event, linked by UID.
+	const rid = get("RECURRENCE-ID");
+	const recurrence = rid ? parseTime(rid.value, rid.params, zone) : null;
+	if (rid && !recurrence) return null;
+	const cancelled = get("STATUS")?.value.toUpperCase() === "CANCELLED";
+	if (cancelled && !recurrence) return null;
 	const dtstart = get("DTSTART");
 	const start = dtstart && parseTime(dtstart.value, dtstart.params, zone);
 	if (!start) return null;
 	const allDay = start.date;
+	// A timed series keeps its own zone, so it repeats at the same time there.
+	const tz = allDay ? null : zoneOf(dtstart.params.TZID);
+	const ruleZone = tz ?? zone;
 	let end: number;
 	const dtend = get("DTEND");
 	const parsedEnd = dtend ? parseTime(dtend.value, dtend.params, zone) : null;
@@ -217,12 +234,12 @@ function toEvent(props: Prop[], zone: string, result: IcsParseResult): IcsEvent 
 	let rrule: string | null = null;
 	const rr = get("RRULE");
 	if (rr) {
-		// The browser repeats timed events on its own clock (this zone), all-day ones in UTC.
-		const { day, month } = dayIn(start.ms, allDay ? "UTC" : zone);
+		// Timed series repeat on their zone's clock (or the browser's), all-day ones in UTC.
+		const { day, month } = dayIn(start.ms, allDay ? "UTC" : ruleZone);
 		let value = rr.value.replace(/^RRULE:/i, "");
 		// A date-only UNTIL on a timed series means the end of that day where the person is.
 		if (!allDay)
-			value = value.replace(/UNTIL=(\d{4})(\d{2})(\d{2})(?=;|$)/i, (_, y: string, m: string, d: string) => `UNTIL=${new Date(zonedToUtc(+y, +m, +d, 23, 59, 59, zone)).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "")}`);
+			value = value.replace(/UNTIL=(\d{4})(\d{2})(\d{2})(?=;|$)/i, (_, y: string, m: string, d: string) => `UNTIL=${new Date(zonedToUtc(+y, +m, +d, 23, 59, 59, ruleZone)).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "")}`);
 		if (parseRule(value, day, month)) rrule = value.replace(/;?BYMONTHDAY=\d+|;?BYMONTH=\d+/gi, "").replace(/^;/, "");
 		else result.simplified++;
 	}
@@ -242,8 +259,11 @@ function toEvent(props: Prop[], zone: string, result: IcsParseResult): IcsEvent 
 		all_day: allDay ? 1 : 0,
 		start: start.ms,
 		end,
-		rrule,
-		exdates: rrule ? exdates.slice(0, 1000) : [],
+		rrule: recurrence ? null : rrule,
+		exdates: rrule && !recurrence ? exdates.slice(0, 1000) : [],
+		tz,
+		recurrence_id: recurrence ? recurrence.ms : null,
+		...(cancelled ? { cancelled: true } : {}),
 	};
 }
 
@@ -282,18 +302,87 @@ function dateValue(ms: number): string {
 	return stamp(ms).slice(0, 8);
 }
 
+const p2 = (n: number) => String(n).padStart(2, "0");
+
+/** Local time on `tz`'s clock as 20270104T090000. */
+function localValue(ms: number, tz: string): string {
+	const w = wallTime(ms, tz);
+	return `${String(w.y).padStart(4, "0")}${p2(w.m)}${p2(w.d)}T${p2(w.h)}${p2(w.mi)}${p2(w.s)}`;
+}
+
+function offsetValue(ms: number): string {
+	const m = Math.round(ms / 60_000);
+	const a = Math.abs(m);
+	return `${m < 0 ? "-" : "+"}${p2(Math.floor(a / 60))}${p2(a % 60)}`;
+}
+
+/**
+ * A VTIMEZONE for `tz` from `fromYear` to `toYear`: each offset change as its
+ * own observance, found by checking month by month and narrowing to the
+ * minute. Other apps need it to read TZID times the same way.
+ */
+export function vtimezone(tz: string, fromYear: number, toYear: number): string[] {
+	const out = ["BEGIN:VTIMEZONE", `TZID:${tz}`];
+	const begin = Date.UTC(fromYear, 0, 1);
+	const first = zoneOffset(begin, tz);
+	out.push("BEGIN:STANDARD", `DTSTART:${String(fromYear).padStart(4, "0")}0101T000000`, `TZOFFSETFROM:${offsetValue(first)}`, `TZOFFSETTO:${offsetValue(first)}`, "END:STANDARD");
+	let prev = first;
+	for (let y = fromYear; y <= toYear; y++) {
+		for (let mo = 0; mo < 12; mo++) {
+			let lo = Date.UTC(y, mo, 1);
+			let hi = Date.UTC(y, mo + 1, 1);
+			const next = zoneOffset(hi, tz);
+			if (next === prev) continue;
+			// The change is in (lo, hi]: narrow it down to the minute.
+			while (hi - lo > 60_000) {
+				const mid = lo + Math.floor((hi - lo) / 120_000) * 60_000;
+				if (zoneOffset(mid, tz) === prev) lo = mid;
+				else hi = mid;
+			}
+			const kind = next > prev ? "DAYLIGHT" : "STANDARD";
+			// DTSTART is the local time just before the change, on the old offset.
+			const at = new Date(hi + prev).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "");
+			out.push(`BEGIN:${kind}`, `DTSTART:${at}`, `TZOFFSETFROM:${offsetValue(prev)}`, `TZOFFSETTO:${offsetValue(next)}`, `END:${kind}`);
+			prev = next;
+		}
+	}
+	out.push("END:VTIMEZONE");
+	return out;
+}
+
+/** Text that goes into a property as it is (UIDs, rules): no line breaks or other controls. */
+function bare(v: string): string {
+	return v.replace(/[\u0000-\u001f\u007f]+/g, "");
+}
+
 export function toIcs(name: string, events: Array<IcsEvent & { updated_at?: number }>, now = Date.now()): string {
 	const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//agentic-workspace//Calendar//EN", "CALSCALE:GREGORIAN", `X-WR-CALNAME:${escapeText(name)}`];
+	// Timed events with a zone are written in it, with that zone's VTIMEZONE.
+	const zoned = (e: IcsEvent) => !e.all_day && !!e.tz && isTimeZone(e.tz);
+	const years = new Map<string, [number, number]>();
 	for (const e of events) {
-		lines.push("BEGIN:VEVENT", `UID:${e.uid}`, `DTSTAMP:${stamp(e.updated_at ?? now)}`);
-		if (e.all_day) lines.push(`DTSTART;VALUE=DATE:${dateValue(e.start)}`, `DTEND;VALUE=DATE:${dateValue(e.end)}`);
-		else lines.push(`DTSTART:${stamp(e.start)}`, `DTEND:${stamp(e.end)}`);
+		if (!zoned(e)) continue;
+		const tz = e.tz as string;
+		const y = new Date(Math.min(e.start, e.recurrence_id ?? e.start)).getUTCFullYear() - 1;
+		const [lo, hi] = years.get(tz) ?? [y, new Date(now).getUTCFullYear() + 10];
+		years.set(tz, [Math.max(1900, Math.min(lo, y)), Math.max(hi, new Date(e.end).getUTCFullYear() + 1)]);
+	}
+	for (const [tz, [lo, hi]] of years) lines.push(...vtimezone(tz, lo, Math.min(hi, 2200)));
+	const time = (prop: string, ms: number, e: IcsEvent) => {
+		if (e.all_day) return `${prop};VALUE=DATE:${dateValue(ms)}`;
+		if (zoned(e)) return `${prop};TZID=${e.tz}:${localValue(ms, e.tz as string)}`;
+		return `${prop}:${stamp(ms)}`;
+	};
+	for (const e of events) {
+		lines.push("BEGIN:VEVENT", `UID:${bare(e.uid)}`, `DTSTAMP:${stamp(e.updated_at ?? now)}`);
+		if (e.recurrence_id !== null && e.recurrence_id !== undefined) lines.push(time("RECURRENCE-ID", e.recurrence_id, e));
+		lines.push(time("DTSTART", e.start, e), time("DTEND", e.end, e));
 		lines.push(`SUMMARY:${escapeText(e.title)}`);
 		if (e.description) lines.push(`DESCRIPTION:${escapeText(e.description)}`);
 		if (e.location) lines.push(`LOCATION:${escapeText(e.location)}`);
 		if (e.rrule) {
-			lines.push(`RRULE:${e.rrule}`);
-			for (const x of e.exdates) lines.push(e.all_day ? `EXDATE;VALUE=DATE:${dateValue(x)}` : `EXDATE:${stamp(x)}`);
+			lines.push(`RRULE:${bare(e.rrule)}`);
+			for (const x of e.exdates) lines.push(time("EXDATE", x, e));
 		}
 		lines.push("END:VEVENT");
 	}

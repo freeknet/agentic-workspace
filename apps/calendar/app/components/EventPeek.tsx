@@ -5,6 +5,7 @@ import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import EventIcon from "@mui/icons-material/EventOutlined";
 import LocationOnOutlinedIcon from "@mui/icons-material/LocationOnOutlined";
 import NotesIcon from "@mui/icons-material/Notes";
+import PublicIcon from "@mui/icons-material/Public";
 import RepeatIcon from "@mui/icons-material/Repeat";
 import Box from "@mui/material/Box";
 import IconButton from "@mui/material/IconButton";
@@ -16,8 +17,8 @@ import Typography from "@mui/material/Typography";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { parseDayKey, utcDayKey } from "shared/dates";
-import { createEvent, deleteOccurrence } from "~/lib/actions";
-import { describeRule, formatWhen } from "~/lib/format";
+import { createEvent, deleteOccurrence, localZone } from "~/lib/actions";
+import { describeRule, formatTime, formatWhen } from "~/lib/format";
 import { usePrefs } from "~/lib/prefs";
 import { toastError, useUi } from "~/lib/ui";
 
@@ -37,6 +38,15 @@ function Linked({ text }: { text: string }) {
 			)}
 		</>
 	);
+}
+
+/** "9am – 10am in Europe/Berlin" for an event set in another time zone than the viewer's. */
+function zoneNote(start: number, end: number, tz: string, use24h: boolean): string {
+	try {
+		return `${formatTime(start, use24h, tz)} – ${formatTime(end, use24h, tz)} in ${tz.replace(/_/g, " ")}`;
+	} catch {
+		return tz;
+	}
 }
 
 function Line({ icon, children }: { icon: ReactNode; children: ReactNode }) {
@@ -80,7 +90,7 @@ export function EventPeek() {
 						aria-label="Duplicate"
 						onClick={() => {
 							close();
-							createEvent(qc, { calendar_id: ev.calendar_id, title: ev.title, description: ev.description, location: ev.location, all_day: !!ev.all_day, start: occ.start, end: occ.end, rrule: null }).catch(toastError);
+							createEvent(qc, { calendar_id: ev.calendar_id, title: ev.title, description: ev.description, location: ev.location, all_day: !!ev.all_day, start: occ.start, end: occ.end, rrule: null, tz: ev.tz }).catch(toastError);
 						}}
 					>
 						<ContentCopyIcon fontSize="small" />
@@ -115,6 +125,11 @@ export function EventPeek() {
 						</Typography>
 					</Box>
 				</Stack>
+				{!occ.allDay && ev.tz && ev.tz !== localZone() && (
+					<Line icon={<PublicIcon fontSize="small" />}>
+						<Typography variant="body2">{zoneNote(occ.start, occ.end, ev.tz, use24h)}</Typography>
+					</Line>
+				)}
 				{ev.rrule && (
 					<Line icon={<RepeatIcon fontSize="small" />}>
 						<Typography variant="body2">{describeRule(ev.rrule, occ.allDay ? parseDayKey(utcDayKey(ev.start)) : new Date(ev.start), occ.allDay)}</Typography>

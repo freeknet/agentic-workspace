@@ -74,36 +74,74 @@ export function daysBetween(a: Date, b: Date): number {
 
 /** Whether `timeZone` is an IANA zone this runtime knows. */
 export function isTimeZone(timeZone: string): boolean {
-	try {
-		new Intl.DateTimeFormat("en-US", { timeZone });
-		return true;
-	} catch {
-		return false;
+	return timeZone.length <= 64 && zoneFormat(timeZone) !== null;
+}
+
+const formats = new Map<string, Intl.DateTimeFormat | null>();
+
+/** A cached formatter giving every field of an instant on `timeZone`'s clock; null if the zone is unknown. */
+function zoneFormat(timeZone: string): Intl.DateTimeFormat | null {
+	let f = formats.get(timeZone);
+	if (f === undefined) {
+		try {
+			f = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", weekday: "short" });
+		} catch {
+			f = null;
+		}
+		if (formats.size > 200) formats.clear();
+		formats.set(timeZone, f);
 	}
+	return f;
+}
+
+const WEEKDAY_INDEX: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+
+export type WallTime = { y: number; m: number; d: number; h: number; mi: number; s: number; dow: number };
+
+/** An instant on `timeZone`'s wall clock (month 1–12), or on UTC's if the zone is unknown. */
+export function wallTime(ms: number, timeZone: string): WallTime {
+	const f = zoneFormat(timeZone);
+	if (!f) {
+		const x = new Date(ms);
+		return { y: x.getUTCFullYear(), m: x.getUTCMonth() + 1, d: x.getUTCDate(), h: x.getUTCHours(), mi: x.getUTCMinutes(), s: x.getUTCSeconds(), dow: x.getUTCDay() };
+	}
+	const p: Record<string, string> = {};
+	for (const x of f.formatToParts(new Date(ms))) p[x.type] = x.value;
+	return { y: Number(p.year), m: Number(p.month), d: Number(p.day), h: Number(p.hour) % 24, mi: Number(p.minute), s: Number(p.second), dow: WEEKDAY_INDEX[p.weekday] ?? 0 };
+}
+
+/** How far `timeZone`'s clock is ahead of UTC at instant `ms`, in ms (whole seconds). */
+export function zoneOffset(ms: number, timeZone: string): number {
+	const t = Math.floor(ms / 1000) * 1000;
+	const w = wallTime(t, timeZone);
+	return Date.UTC(w.y, w.m - 1, w.d, w.h, w.mi, w.s) - t;
 }
 
 /**
  * The instant (ms) at which the wall clock in `timeZone` shows the given
- * local time. Used to import iCalendar times written with a TZID. A time that
- * happens twice (DST ends) is the first one; a time skipped when DST starts is
- * read with the offset from before the change, as RFC 5545 says.
+ * local time. Used to import iCalendar times written with a TZID and to step
+ * series in their own zone. A time that happens twice (DST ends) is the first
+ * one; a time skipped when DST starts is read with the offset from before the
+ * change, as RFC 5545 says. Day and month may overflow (Date.UTC rules).
  */
 export function zonedToUtc(y: number, mo: number, d: number, h: number, mi: number, s: number, timeZone: string): number {
 	const wall = Date.UTC(y, mo - 1, d, h, mi, s);
-	let fmt: Intl.DateTimeFormat;
-	try {
-		fmt = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
-	} catch {
-		return wall;
-	}
-	const offsetAt = (t: number) => {
-		const p = Object.fromEntries(fmt.formatToParts(new Date(t)).map((x) => [x.type, x.value]));
-		return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour) % 24, Number(p.minute), Number(p.second)) - t;
-	};
+	if (!zoneFormat(timeZone)) return wall;
 	// Offsets a day either side; DST changes are months apart, so at most one lies between.
-	const before = wall - offsetAt(wall - DAY_MS);
-	const after = wall - offsetAt(wall + DAY_MS);
-	const fits = (t: number) => t + offsetAt(t) === wall;
+	const offBefore = zoneOffset(wall - DAY_MS, timeZone);
+	const offAfter = zoneOffset(wall + DAY_MS, timeZone);
+	const before = wall - offBefore;
+	if (offBefore === offAfter) return before;
+	const after = wall - offAfter;
+	const fits = (t: number) => t + zoneOffset(t, timeZone) === wall;
 	const ok = [before, after].filter(fits);
 	return ok.length ? Math.min(...ok) : before;
+}
+
+/**
+ * Text folded for searching: lower case, accents dropped ("Ärger" → "arger"),
+ * so search matches whatever the letters, not just ASCII.
+ */
+export function foldText(s: string): string {
+	return s.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase();
 }

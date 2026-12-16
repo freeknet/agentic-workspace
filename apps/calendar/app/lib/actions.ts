@@ -3,7 +3,8 @@
  * repeating series can apply (this one, this and following, all).
  */
 import type { QueryClient } from "@tanstack/react-query";
-import { endBefore, formatRule, parseRule, ruleFrom } from "shared/recurrence";
+import { wallTime, zonedToUtc } from "shared/dates";
+import { endBefore, formatRule, parseRule, ruleFrom, type Zone, zoneOf } from "shared/recurrence";
 import { api, type CalendarEvent, type EventInput, type Task, type TaskPatch } from "./api";
 import type { Occ } from "./occurrences";
 import { chooseScope, type Scope, toast, toastError } from "./ui";
@@ -17,7 +18,22 @@ export function refreshTasks(qc: QueryClient) {
 }
 
 function inputOf(ev: CalendarEvent): EventInput {
-	return { calendar_id: ev.calendar_id, title: ev.title, description: ev.description, location: ev.location, all_day: !!ev.all_day, start: ev.start, end: ev.end, rrule: ev.rrule, exdates: ev.exdates };
+	return { calendar_id: ev.calendar_id, title: ev.title, description: ev.description, location: ev.location, all_day: !!ev.all_day, start: ev.start, end: ev.end, rrule: ev.rrule, exdates: ev.exdates, tz: ev.tz };
+}
+
+/** The browser's IANA zone, which new timed events repeat in. */
+export function localZone(): string | null {
+	try {
+		return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+	} catch {
+		return null;
+	}
+}
+
+/** Put deleted events back with their ids (undo). */
+async function undelete(qc: QueryClient, deleted: CalendarEvent[]) {
+	await api.restoreEvents(deleted).catch(toastError);
+	await refreshEvents(qc);
 }
 
 /** Put a one-off event back as it was (undo). */
@@ -27,7 +43,8 @@ async function restore(qc: QueryClient, before: CalendarEvent) {
 }
 
 export async function createEvent(qc: QueryClient, input: EventInput) {
-	const ev = await api.createEvent(input);
+	// A timed event belongs to the zone it was made in, so a series keeps its time there.
+	const ev = await api.createEvent({ ...input, tz: input.all_day ? null : input.tz === undefined ? localZone() : input.tz });
 	await refreshEvents(qc);
 	toast("Event saved", {
 		undo: async () => {
@@ -40,10 +57,13 @@ export async function createEvent(qc: QueryClient, input: EventInput) {
 
 type Ymd = { y: number; m: number; d: number };
 
-/** The calendar day of an instant: UTC for all-day times, local otherwise. */
-function ymd(ms: number, allDay: boolean): Ymd {
+/** The calendar day of an instant on a series' clock (UTC for all-day times). */
+function ymd(ms: number, zone: Zone): Ymd {
 	const x = new Date(ms);
-	return allDay ? { y: x.getUTCFullYear(), m: x.getUTCMonth(), d: x.getUTCDate() } : { y: x.getFullYear(), m: x.getMonth(), d: x.getDate() };
+	if (zone === "utc") return { y: x.getUTCFullYear(), m: x.getUTCMonth(), d: x.getUTCDate() };
+	if (zone === "local") return { y: x.getFullYear(), m: x.getMonth(), d: x.getDate() };
+	const w = wallTime(ms, zone);
+	return { y: w.y, m: w.m - 1, d: w.d };
 }
 
 function dayDiff(a: Ymd, b: Ymd): number {
@@ -55,15 +75,17 @@ function dayDiff(a: Ymd, b: Ymd): number {
  * from `from` to `to`: by whole calendar days, landing at `to`'s clock time.
  * Adding milliseconds instead would be an hour off across a DST change.
  */
-function wallShift(from: number, fromAllDay: boolean, to: number, toAllDay: boolean) {
-	const days = dayDiff(ymd(from, fromAllDay), ymd(to, toAllDay));
-	const clock = new Date(to);
+function wallShift(from: number, fromZone: Zone, to: number, toZone: Zone) {
+	const days = dayDiff(ymd(from, fromZone), ymd(to, toZone));
+	const local = new Date(to);
+	const clock = toZone === "local" || toZone === "utc" ? { h: local.getHours(), mi: local.getMinutes(), s: local.getSeconds() } : wallTime(to, toZone);
 	return {
 		days,
 		map(x: number): number {
-			const p = ymd(x, fromAllDay);
-			if (toAllDay) return Date.UTC(p.y, p.m, p.d + days);
-			return new Date(p.y, p.m, p.d + days, clock.getHours(), clock.getMinutes(), clock.getSeconds()).getTime();
+			const p = ymd(x, fromZone);
+			if (toZone === "utc") return Date.UTC(p.y, p.m, p.d + days);
+			if (toZone === "local") return new Date(p.y, p.m, p.d + days, clock.h, clock.mi, clock.s).getTime();
+			return zonedToUtc(p.y, p.m + 1, p.d + days, clock.h, clock.mi, clock.s, toZone);
 		},
 	};
 }
@@ -93,12 +115,20 @@ export async function saveOccurrence(qc: QueryClient, occ: Occ, input: EventInpu
 	const s = scope ?? (await chooseScope("edit"));
 	if (!s) return false;
 	const allDay = !!ev.all_day;
+	const tz = input.tz === undefined ? ev.tz : input.tz;
+	const fromZone = zoneOf(ev);
+	const toZone = zoneOf({ all_day: input.all_day ? 1 : 0, tz });
 	const cut = s === "following" ? endBefore(ev.rrule, ev.start, occ.key, allDay) : null;
+	let undo: (() => Promise<void>) | undefined;
 	if (s === "this") {
-		await api.skipOccurrence(ev.id, occ.key);
-		await api.createEvent({ ...input, rrule: null, exdates: [] });
+		// One request: the series skips the occurrence and the edited copy takes its place.
+		const made = await api.createEvent({ ...input, tz, rrule: null, exdates: [], override_of: { series_id: ev.id, occurrence: occ.key } });
+		undo = async () => {
+			await api.deleteEvent(made.id).catch(toastError);
+			await restore(qc, ev);
+		};
 	} else {
-		const shift = wallShift(occ.start, allDay, input.start, input.all_day);
+		const shift = wallShift(occ.start, fromZone, input.start, toZone);
 		const sameKind = input.all_day === allDay;
 		// An unchanged rule follows the move to another weekday; an edited one is taken as set.
 		const keepRule = input.rrule === ev.rrule;
@@ -106,10 +136,11 @@ export async function saveOccurrence(qc: QueryClient, occ: Occ, input: EventInpu
 		if (s === "following" && cut) {
 			// The new series starts here, with the rest of the count and the
 			// removed dates that are still to come.
-			const rest = keepRule && ev.rrule ? ruleFrom(ev.rrule, ev.start, occ.key, allDay) : input.rrule;
+			const rest = keepRule && ev.rrule ? ruleFrom(ev.rrule, ev.start, occ.key, allDay, fromZone) : input.rrule;
 			await api.updateEvent(ev.id, { rrule: cut });
 			await api.createEvent({
 				...input,
+				tz,
 				rrule: moveRule(rest),
 				exdates: sameKind && keepRule ? ev.exdates.filter((x) => x > occ.key).map(shift.map) : [],
 			});
@@ -127,7 +158,8 @@ export async function saveOccurrence(qc: QueryClient, occ: Occ, input: EventInpu
 		}
 	}
 	await refreshEvents(qc);
-	toast(s === "this" ? "Event saved" : "Events saved", s === "all" || (s === "following" && !cut) ? { undo: () => restore(qc, ev) } : {});
+	if (s === "all" || (s === "following" && !cut)) undo = () => restore(qc, ev);
+	toast(s === "this" ? "Event saved" : "Events saved", undo ? { undo } : {});
 	return true;
 }
 
@@ -146,30 +178,20 @@ export async function deleteOccurrence(qc: QueryClient, occ: Occ): Promise<boole
 	const ev = occ.ev;
 	try {
 		if (!ev.rrule) {
-			await api.deleteEvent(ev.id);
+			const deleted = await api.deleteEvent(ev.id);
 			await refreshEvents(qc);
-			toast("Event deleted", {
-				undo: async () => {
-					await api.createEvent(inputOf(ev)).catch(toastError);
-					await refreshEvents(qc);
-				},
-			});
+			toast("Event deleted", { undo: () => undelete(qc, deleted) });
 			return true;
 		}
 		const s = await chooseScope("delete");
 		if (!s) return false;
 		const cut = s === "following" ? endBefore(ev.rrule, ev.start, occ.key, !!ev.all_day) : null;
+		let deleted: CalendarEvent[] = [];
 		if (s === "this") await api.skipOccurrence(ev.id, occ.key);
 		else if (cut) await api.updateEvent(ev.id, { rrule: cut });
-		else await api.deleteEvent(ev.id);
+		else deleted = await api.deleteEvent(ev.id);
 		await refreshEvents(qc);
-		const undo =
-			s === "this" || cut
-				? () => restore(qc, ev)
-				: async () => {
-						await api.createEvent(inputOf(ev)).catch(toastError);
-						await refreshEvents(qc);
-					};
+		const undo = s === "this" || cut ? () => restore(qc, ev) : () => undelete(qc, deleted);
 		toast(s === "this" ? "Event deleted" : "Events deleted", { undo });
 		return true;
 	} catch (e) {

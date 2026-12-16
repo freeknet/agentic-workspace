@@ -13,6 +13,8 @@ export type EventInput = {
 	end: number;
 	rrule?: string | null;
 	exdates?: number[];
+	/** IANA zone a timed series repeats in; null for the viewer's own. */
+	tz?: string | null;
 };
 
 export type TaskPatch = Partial<{ list_id: string; title: string; notes: string; due: string | null; completed: boolean; starred: boolean; position: number }>;
@@ -59,10 +61,13 @@ export const api = {
 	events: (from: number, to: number) => request<{ events: CalendarEvent[] }>("GET", `/api/events?from=${from}&to=${to}`).then((r) => r.events),
 	searchEvents: (q: string) => request<{ events: CalendarEvent[] }>("GET", `/api/events/search?q=${encodeURIComponent(q)}`).then((r) => r.events),
 	event: (id: string) => request<CalendarEvent>("GET", `/api/events/${id}`),
-	createEvent: (e: EventInput) => request<CalendarEvent>("POST", "/api/events", e),
+	/** `override_of`: the new event replaces that occurrence of the series ("this event only"). */
+	createEvent: (e: EventInput & { override_of?: { series_id: string; occurrence: number } }) => request<CalendarEvent>("POST", "/api/events", e),
 	updateEvent: (id: string, patch: Partial<EventInput>) => request<CalendarEvent>("PATCH", `/api/events/${id}`, patch),
 	skipOccurrence: (id: string, occurrence: number) => request<CalendarEvent>("POST", `/api/events/${id}/skip`, { occurrence }),
-	deleteEvent: (id: string) => request<void>("DELETE", `/api/events/${id}`),
+	/** Deletes an event (a series with its edited occurrences); returns them for undo. */
+	deleteEvent: (id: string) => request<{ deleted: CalendarEvent[] }>("DELETE", `/api/events/${id}`).then((r) => r.deleted),
+	restoreEvents: (events: CalendarEvent[]) => request<{ restored: number }>("POST", "/api/events/restore", { events }),
 	// Tasks
 	lists: () => request<{ lists: TaskList[] }>("GET", "/api/lists").then((r) => r.lists),
 	createList: (name: string) => request<TaskList>("POST", "/api/lists", { name }),
@@ -70,6 +75,7 @@ export const api = {
 	deleteList: (id: string) => request<{ deletedTasks: number }>("DELETE", `/api/lists/${id}`),
 	clearCompleted: (id: string) => request<{ deleted: number }>("DELETE", `/api/lists/${id}/completed`),
 	tasks: (listId?: string) => request<{ tasks: Task[] }>("GET", `/api/tasks${listId ? `?list=${listId}` : ""}`).then((r) => r.tasks),
+	searchTasks: (q: string) => request<{ tasks: Task[] }>("GET", `/api/tasks/search?q=${encodeURIComponent(q)}`).then((r) => r.tasks),
 	tasksDue: (from: string, to: string) => request<{ tasks: Task[] }>("GET", `/api/tasks?from=${from}&to=${to}`).then((r) => r.tasks),
 	createTask: (t: { list_id: string; title: string; notes?: string; due?: string | null; starred?: boolean }) => request<Task>("POST", "/api/tasks", t),
 	updateTask: (id: string, patch: TaskPatch) => request<Task>("PATCH", `/api/tasks/${id}`, patch),

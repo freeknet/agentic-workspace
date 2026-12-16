@@ -181,7 +181,7 @@ export default function Layout() {
 				homeHref="/"
 				appUrls={{ mail: config?.mailUrl, drive: config?.driveUrl, admin: config?.adminUrl }}
 				search={{
-					placeholder: "Search events",
+					placeholder: "Search events and tasks",
 					value: q,
 					onChange: setQ,
 					onSubmit: () => search(q),

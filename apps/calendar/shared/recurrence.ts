@@ -12,12 +12,12 @@
  *   COUNT=n | UNTIL=...
  *
  * Anything else makes parseRule return null. Timed series repeat at the same
- * wall-clock time in the time zone doing the expanding (the browser's), so a
- * 9:00 meeting stays at 9:00 across a DST change. All-day series step in UTC
- * days, matching how all-day events are stored.
+ * wall-clock time in their own time zone (the event's `tz`, or the browser's
+ * when it has none), so a 9:00 meeting stays at 9:00 across a DST change.
+ * All-day series step in UTC days, matching how all-day events are stored.
  */
 
-import { DAY_MS } from "./dates";
+import { DAY_MS, wallTime, zonedToUtc } from "./dates";
 
 export type Freq = "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY";
 
@@ -57,8 +57,9 @@ export function parseRule(s: string | null | undefined, startDay?: number, start
 	const parts = new Map<string, string>();
 	for (const p of s.replace(/^RRULE:/i, "").split(";")) {
 		if (!p) continue;
-		const [k, v] = p.split("=");
-		if (!k || v === undefined) return null;
+		const [k, v, extra] = p.split("=");
+		// Only the characters a rule can use: no spaces or line breaks to smuggle into an export.
+		if (!k || v === undefined || extra !== undefined || !/^[A-Za-z]+$/.test(k) || !/^[A-Za-z0-9,+-]+$/.test(v)) return null;
 		parts.set(k.toUpperCase(), v.toUpperCase());
 	}
 	const freq = parts.get("FREQ") as Freq | undefined;
@@ -135,34 +136,54 @@ export function formatRule(rule: Rule, allDay: boolean): string {
 
 type Parts = { y: number; m: number; d: number; h: number; mi: number; s: number; ms: number; dow: number };
 
-function clock(utc: boolean) {
+/**
+ * Which clock a series steps on: "utc" (all-day series), "local" (the
+ * browser's zone) or an IANA zone name (the event's own).
+ */
+export type Zone = "utc" | "local" | (string & {});
+
+function clock(zone: Zone) {
+	const utc = zone === "utc";
+	const local = zone === "local";
 	return {
 		parts(t: number): Parts {
 			const x = new Date(t);
-			return utc
-				? { y: x.getUTCFullYear(), m: x.getUTCMonth(), d: x.getUTCDate(), h: x.getUTCHours(), mi: x.getUTCMinutes(), s: x.getUTCSeconds(), ms: x.getUTCMilliseconds(), dow: x.getUTCDay() }
-				: { y: x.getFullYear(), m: x.getMonth(), d: x.getDate(), h: x.getHours(), mi: x.getMinutes(), s: x.getSeconds(), ms: x.getMilliseconds(), dow: x.getDay() };
+			if (utc) return { y: x.getUTCFullYear(), m: x.getUTCMonth(), d: x.getUTCDate(), h: x.getUTCHours(), mi: x.getUTCMinutes(), s: x.getUTCSeconds(), ms: x.getUTCMilliseconds(), dow: x.getUTCDay() };
+			if (local) return { y: x.getFullYear(), m: x.getMonth(), d: x.getDate(), h: x.getHours(), mi: x.getMinutes(), s: x.getSeconds(), ms: x.getMilliseconds(), dow: x.getDay() };
+			const w = wallTime(t, zone);
+			return { y: w.y, m: w.m - 1, d: w.d, h: w.h, mi: w.mi, s: w.s, ms: ((t % 1000) + 1000) % 1000, dow: w.dow };
 		},
 		make(y: number, m: number, d: number, p: Parts): number {
-			return utc ? Date.UTC(y, m, d, p.h, p.mi, p.s, p.ms) : new Date(y, m, d, p.h, p.mi, p.s, p.ms).getTime();
+			if (utc) return Date.UTC(y, m, d, p.h, p.mi, p.s, p.ms);
+			if (local) return new Date(y, m, d, p.h, p.mi, p.s, p.ms).getTime();
+			return zonedToUtc(y, m + 1, d, p.h, p.mi, p.s, zone) + p.ms;
 		},
+		// Day counts and weekdays are the same on every clock.
 		daysIn(y: number, m: number): number {
-			return utc ? new Date(Date.UTC(y, m + 1, 0)).getUTCDate() : new Date(y, m + 1, 0).getDate();
+			return new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
 		},
 		dowOf(y: number, m: number, d: number): number {
-			return utc ? new Date(Date.UTC(y, m, d)).getUTCDay() : new Date(y, m, d).getDay();
+			return new Date(Date.UTC(y, m, d)).getUTCDay();
 		},
 	};
 }
 
-/** Candidate starts of a series in order, from its first occurrence. */
-function* candidates(rule: Rule, start: number, utc: boolean): Generator<number> {
-	const c = clock(utc);
+/** The clock a series steps on. */
+export function zoneOf(ev: { all_day: number; tz?: string | null }): Zone {
+	return ev.all_day ? "utc" : ev.tz || "local";
+}
+
+/**
+ * Candidate starts of a series in order, from its first occurrence, or from
+ * `skip` whole periods (days, weeks, months or years times INTERVAL) later.
+ */
+function* candidates(rule: Rule, start: number, zone: Zone, skip = 0): Generator<number> {
+	const c = clock(zone);
 	const p = c.parts(start);
 	const step = rule.interval;
 	switch (rule.freq) {
 		case "DAILY":
-			for (let i = 0; ; i++) yield c.make(p.y, p.m, p.d + i * step, p);
+			for (let i = skip; ; i++) yield c.make(p.y, p.m, p.d + i * step, p);
 		case "WEEKLY": {
 			const days = rule.byDay?.length ? rule.byDay : [p.dow];
 			// Weeks start on WKST (Monday unless the rule says otherwise); it
@@ -171,7 +192,7 @@ function* candidates(rule: Rule, start: number, utc: boolean): Generator<number>
 			const pos = (d: number) => (d - ws + 7) % 7;
 			const order = [...days].sort((a, b) => pos(a) - pos(b));
 			const weekStart = p.d - pos(p.dow);
-			for (let w = 0; ; w++) {
+			for (let w = skip; ; w++) {
 				for (const day of order) {
 					const t = c.make(p.y, p.m, weekStart + w * 7 * step + pos(day), p);
 					if (t >= start) yield t;
@@ -179,7 +200,7 @@ function* candidates(rule: Rule, start: number, utc: boolean): Generator<number>
 			}
 		}
 		case "MONTHLY":
-			for (let k = 0; ; k++) {
+			for (let k = skip; ; k++) {
 				const total = p.m + k * step;
 				const y = p.y + Math.floor(total / 12);
 				const m = ((total % 12) + 12) % 12;
@@ -199,7 +220,7 @@ function* candidates(rule: Rule, start: number, utc: boolean): Generator<number>
 				if (t >= start) yield t;
 			}
 		case "YEARLY":
-			for (let k = 0; ; k++) {
+			for (let k = skip; ; k++) {
 				const y = p.y + k * step;
 				if (p.d > c.daysIn(y, p.m)) continue;
 				yield c.make(y, p.m, p.d, p);
@@ -207,12 +228,28 @@ function* candidates(rule: Rule, start: number, utc: boolean): Generator<number>
 	}
 }
 
-export type SeriesLike = { start: number; end: number; all_day: number; rrule: string | null; exdates?: number[] };
+export type SeriesLike = { start: number; end: number; all_day: number; rrule: string | null; exdates?: number[]; tz?: string | null };
 
 export type Occurrence = { start: number; end: number; /** The occurrence's original start: its id within the series. */ key: number };
 
-/** Safety valve: a daily series from long ago still expands, but nothing runs away. */
+/** Safety valve: nothing runs away, whatever an imported rule says. */
 const MAX_STEPS = 50_000;
+
+/** The longest a period of the rule can be, in ms. */
+function longestPeriod(rule: Rule): number {
+	const days = { DAILY: 1, WEEKLY: 7, MONTHLY: 31, YEARLY: 366 }[rule.freq];
+	return rule.interval * days * DAY_MS;
+}
+
+/**
+ * Whole periods that end before `from` for sure, so stepping can start there.
+ * Only for rules without COUNT (counting needs every occurrence from the
+ * start). Two days of slack cover DST and the clock's offset from UTC.
+ */
+function periodsBefore(rule: Rule, start: number, dur: number, from: number): number {
+	if (rule.count) return 0;
+	return Math.max(0, Math.floor((from - dur - start - 2 * DAY_MS) / longestPeriod(rule)));
+}
 
 /** Occurrences of an event that overlap [from, to). */
 export function expand(ev: SeriesLike, from: number, to: number): Occurrence[] {
@@ -224,7 +261,7 @@ export function expand(ev: SeriesLike, from: number, to: number): Occurrence[] {
 	const out: Occurrence[] = [];
 	let produced = 0;
 	let steps = 0;
-	for (const t of candidates(rule, ev.start, !!ev.all_day)) {
+	for (const t of candidates(rule, ev.start, zoneOf(ev), periodsBefore(rule, ev.start, dur, from))) {
 		if (++steps > MAX_STEPS) break;
 		if (rule.until !== undefined && t > rule.until) break;
 		if (rule.count && produced >= rule.count) break;
@@ -241,7 +278,7 @@ const HOUR_MS = 3_600_000;
 function lastByCount(rule: Rule & { count: number }, start: number): number {
 	let last = start;
 	let n = 0;
-	for (const t of candidates(rule, start, true)) {
+	for (const t of candidates(rule, start, "utc")) {
 		last = t;
 		if (++n >= rule.count) break;
 	}
@@ -264,6 +301,16 @@ export function seriesEnd(ev: SeriesLike): number | null {
 	if (rule.until !== undefined) return rule.until + dur + DAY_MS;
 	if (!rule.count) return null;
 	const counted = rule as Rule & { count: number };
+	// Long counts get a cheap upper bound instead of stepping every occurrence
+	// (a big import would otherwise run out of CPU). It only widens range queries.
+	if (rule.count > 100) {
+		const perPeriod = rule.freq === "WEEKLY" ? (rule.byDay?.length ?? 1) : 1;
+		const d = new Date(ev.start);
+		// Rules that skip periods (a 5th weekday, the 31st, February 29) have no tight bound.
+		const skips = (rule.freq === "MONTHLY" && (rule.nth ? rule.nth.n === 5 : d.getUTCDate() > 28)) || (rule.freq === "YEARLY" && d.getUTCMonth() === 1 && d.getUTCDate() === 29);
+		if (skips) return null;
+		return ev.start + Math.ceil(rule.count / perPeriod) * longestPeriod(rule) + dur + 2 * DAY_MS;
+	}
 	const shifts = ev.all_day ? [0] : [-14 * HOUR_MS, 0, 14 * HOUR_MS];
 	const last = Math.max(...shifts.map((off) => lastByCount(counted, ev.start + off) - off));
 	return last + dur + DAY_MS;
@@ -285,14 +332,13 @@ export function endBefore(rrule: string, seriesStart: number, occurrenceStart: n
  * The rule for the new series that a "this and following" edit starts at
  * `occurrenceStart`. A COUNT rule keeps only the occurrences that were still
  * to come (removed ones count, as RFC 5545 has it), so the two halves add up
- * to the original. Timed series are stepped on the local clock, as `expand`
- * does in the browser.
+ * to the original. The series steps on `zone`, as `expand` does.
  */
-export function ruleFrom(rrule: string, seriesStart: number, occurrenceStart: number, allDay: boolean): string {
+export function ruleFrom(rrule: string, seriesStart: number, occurrenceStart: number, allDay: boolean, zone: Zone = allDay ? "utc" : "local"): string {
 	const rule = parseRule(rrule);
 	if (!rule?.count) return rrule;
 	let used = 0;
-	for (const t of candidates(rule, seriesStart, allDay)) {
+	for (const t of candidates(rule, seriesStart, zone)) {
 		if (t >= occurrenceStart || used >= rule.count) break;
 		used++;
 	}

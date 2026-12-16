@@ -1,6 +1,7 @@
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { DAY_MS, isDayKey } from "../shared/dates";
+import { DAY_MS, isDayKey, isTimeZone } from "../shared/dates";
 import { parseIcs, toIcs } from "../shared/ics";
 import { CALENDAR_COLORS, MAX_IMPORT_BYTES, MAX_IMPORT_EVENTS, MAX_NAME, MAX_TEXT, MAX_TITLE } from "../shared/types";
 import { errorStatus } from "./calendar-do";
@@ -19,6 +20,18 @@ api.onError((e, c) => {
 // CSRF: Access authenticates by cookie, so another site's form or fetch would
 // carry it. Writes must come from this origin.
 api.use("*", sameOriginOnly);
+
+// Answers are one person's data: never kept by a cache or the browser.
+api.use("*", async (c, next) => {
+	await next();
+	c.res.headers.set("Cache-Control", "private, no-store");
+	c.res.headers.set("X-Content-Type-Options", "nosniff");
+});
+
+// Bodies are read only up to a limit (even without Content-Length); an import, a whole .ics file, may be bigger.
+const tooBig = bodyLimit({ maxSize: 256 * 1024, onError: (c) => c.json({ error: "That request is too big" }, 413) });
+const fileTooBig = bodyLimit({ maxSize: MAX_IMPORT_BYTES, onError: (c) => c.json({ error: "That file is too big (5 MB at most)" }, 413) });
+api.use("*", async (c, next) => (c.req.method === "POST" && /\/import$/.test(c.req.path) ? fileTooBig(c, next) : tooBig(c, next)));
 
 /** The signed-in person's object; fails closed if the middleware didn't set an owner. */
 function store(c: { env: Env; get: (k: "owner") => string | undefined }) {
@@ -85,7 +98,8 @@ api.post("/calendars/:id/import", async (c) => {
 	if (body.byteLength > MAX_IMPORT_BYTES) return c.json({ error: "That file is too big (5 MB at most)" }, 413);
 	const text = new TextDecoder().decode(body);
 	if (!/BEGIN:VCALENDAR/i.test(text)) return c.json({ error: "That isn't an iCalendar (.ics) file" }, 400);
-	const tz = z.string().max(64).optional().parse(c.req.query("tz")) || "UTC";
+	const asked = c.req.query("tz") ?? "";
+	const tz = asked && isTimeZone(asked) ? asked : "UTC";
 	const parsed = parseIcs(text, tz);
 	if (parsed.events.length > MAX_IMPORT_EVENTS) return c.json({ error: `That file has more than ${MAX_IMPORT_EVENTS} events` }, 413);
 	const r = await store(c).importEvents(calendarId, parsed.events);
@@ -94,7 +108,9 @@ api.post("/calendars/:id/import", async (c) => {
 
 // ── events ─────────────────────────────────────────────────────────
 
-const rrule = z.string().max(500).nullable();
+// Only rule characters (no spaces or line breaks); the server also rewrites the rule as it understood it.
+const rrule = z.string().max(500).regex(/^(RRULE:)?[A-Za-z0-9=;,+-]*$/i, "That repeat rule isn't supported").nullable();
+const tz = z.string().max(64).refine(isTimeZone, "Unknown time zone").nullable();
 const eventFields = {
 	calendar_id: id,
 	title: z.string().trim().max(MAX_TITLE).transform((s) => s || "(No title)"),
@@ -105,6 +121,7 @@ const eventFields = {
 	end: instant,
 	rrule: rrule.optional(),
 	exdates: z.array(instant).max(1000).optional(),
+	tz: tz.optional(),
 };
 
 /** Events and series that may touch [from, to) (ms). At most a ~13-month window. */
@@ -119,7 +136,33 @@ api.get("/events/search", async (c) => c.json({ events: await store(c).searchEve
 
 api.get("/events/:id", async (c) => c.json(await store(c).getEvent(id.parse(c.req.param("id")))));
 
-api.post("/events", async (c) => c.json(await store(c).createEvent(await body(c, z.object(eventFields))), 201));
+/** `override_of` makes the new event replace one occurrence of a series ("this event only"). */
+api.post("/events", async (c) => {
+	const { override_of, ...e } = await body(c, z.object({ ...eventFields, override_of: z.object({ series_id: id, occurrence: instant }).optional() }));
+	return c.json(await store(c).createEvent(e, undefined, false, null, override_of), 201);
+});
+
+/** Undo a delete: the events exactly as DELETE returned them. */
+const storedEvent = z.object({
+	...eventFields,
+	id,
+	title: z.string().max(MAX_TITLE),
+	description: z.string().max(MAX_TEXT),
+	location: z.string().max(MAX_TITLE),
+	all_day: z.union([z.literal(0), z.literal(1)]),
+	rrule,
+	exdates: z.array(instant).max(1000),
+	tz,
+	uid: z.string().min(1).max(255).regex(/^[^\u0000-\u001f\u007f]+$/),
+	recurrence_id: instant.nullable(),
+	created_at: z.number().int().nonnegative(),
+	updated_at: z.number().int().nonnegative(),
+});
+
+api.post("/events/restore", async (c) => {
+	const b = await body(c, z.object({ events: z.array(storedEvent).min(1).max(1001) }));
+	return c.json({ restored: await store(c).restoreEvents(b.events) });
+});
 
 api.patch("/events/:id", async (c) => c.json(await store(c).updateEvent(id.parse(c.req.param("id")), await body(c, z.object(eventFields).partial()))));
 
@@ -129,9 +172,10 @@ api.post("/events/:id/skip", async (c) => {
 	return c.json(await store(c).skipOccurrence(id.parse(c.req.param("id")), b.occurrence));
 });
 
+/** Deletes an event (a series with its edited occurrences); answers with what went, for undo. */
 api.delete("/events/:id", async (c) => {
-	const ok = await store(c).deleteEvent(id.parse(c.req.param("id")));
-	return ok ? c.body(null, 204) : c.json({ error: "Event not found" }, 404);
+	const deleted = await store(c).deleteEvent(id.parse(c.req.param("id")));
+	return deleted ? c.json({ deleted }) : c.json({ error: "Event not found" }, 404);
 });
 
 // ── task lists ─────────────────────────────────────────────────────
@@ -147,6 +191,8 @@ api.delete("/lists/:id", async (c) => c.json(await store(c).deleteTaskList(id.pa
 api.delete("/lists/:id/completed", async (c) => c.json({ deleted: await store(c).clearCompleted(id.parse(c.req.param("id"))) }));
 
 // ── tasks ──────────────────────────────────────────────────────────
+
+api.get("/tasks/search", async (c) => c.json({ tasks: await store(c).searchTasks(z.string().max(200).parse(c.req.query("q") ?? "")) }));
 
 const title = z.string().trim().min(1, "Give the task a title").max(MAX_TITLE);
 

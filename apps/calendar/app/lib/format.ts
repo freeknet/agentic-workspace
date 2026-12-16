@@ -21,10 +21,11 @@ export function isLastOfMonth(d: Date): boolean {
 	return addDays(d, 7).getMonth() !== d.getMonth();
 }
 
-export function formatTime(ms: number | Date, use24h: boolean): string {
+/** A time of day, on the browser's clock or `timeZone`'s. */
+export function formatTime(ms: number | Date, use24h: boolean, timeZone?: string): string {
 	const d = typeof ms === "number" ? new Date(ms) : ms;
-	if (use24h) return d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-	const s = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", hour12: true });
+	if (use24h) return d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone });
+	const s = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", hour12: true, timeZone });
 	// "9:00 AM" → "9am", as in Google Calendar; keep minutes when they matter.
 	return s.replace(/:00(?=\s?[AaPp])/, "").replace(/\s?([AaPp])\.?\s?[Mm]\.?/, (_, x: string) => `${x.toLowerCase()}m`);
 }
