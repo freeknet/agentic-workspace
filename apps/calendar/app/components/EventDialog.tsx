@@ -4,6 +4,8 @@ import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
 import EventIcon from "@mui/icons-material/EventOutlined";
 import LocationOnOutlinedIcon from "@mui/icons-material/LocationOnOutlined";
 import NotesIcon from "@mui/icons-material/Notes";
+import PublicIcon from "@mui/icons-material/Public";
+import Autocomplete from "@mui/material/Autocomplete";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Dialog from "@mui/material/Dialog";
@@ -18,10 +20,11 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
-import { addDays, DAY_MS, dayKey, dayKeyToUtc, isDayKey, parseDayKey, utcDayKey } from "shared/dates";
+import { type ReactNode, useMemo, useState } from "react";
+import { addDays, DAY_MS, dayKey, dayKeyToUtc, isDayKey, parseDayKey, utcDayKey, wallTime, zonedToUtc, zoneOffset } from "shared/dates";
 import { MAX_TEXT, MAX_TITLE } from "shared/types";
-import { createEvent, deleteOccurrence, saveOccurrence } from "~/lib/actions";
+import { createEvent, deleteOccurrence, localZone, saveOccurrence } from "~/lib/actions";
+import { formatTime } from "~/lib/format";
 import type { EventInput } from "~/lib/api";
 import { useCalendars } from "~/lib/occurrences";
 import { usePrefs } from "~/lib/prefs";
@@ -39,41 +42,59 @@ type Form = {
 	rrule: string | null;
 	location: string;
 	description: string;
+	/** IANA zone the day and time fields are in (timed events). */
+	tz: string;
 };
 
-const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/** The browser's zone, or UTC if it won't say. */
+function ownZone(): string {
+	return localZone() ?? "UTC";
+}
+
+/** An instant's day (YYYY-MM-DD) and time (HH:MM) on `tz`'s clock. */
+function wallFields(ms: number, tz: string): { day: string; time: string } {
+	const w = wallTime(ms, tz);
+	return { day: `${String(w.y).padStart(4, "0")}-${pad2(w.m)}-${pad2(w.d)}`, time: `${pad2(w.h)}:${pad2(w.mi)}` };
+}
 
 function initialForm(d: Draft, defaultCalendar: string): Form {
 	if (d.kind === "new") {
-		const s = new Date(d.start);
-		const e = new Date(d.end);
+		const tz = ownZone();
+		const s = wallFields(d.start, tz);
+		const e = wallFields(d.end, tz);
 		return {
 			title: d.title ?? "",
 			calendar_id: defaultCalendar,
 			allDay: d.allDay,
-			startDay: d.allDay ? utcDayKey(d.start) : dayKey(s),
-			startTime: hhmm(s),
-			endDay: d.allDay ? utcDayKey(d.end - DAY_MS) : dayKey(e),
-			endTime: hhmm(e),
+			startDay: d.allDay ? utcDayKey(d.start) : s.day,
+			startTime: s.time,
+			endDay: d.allDay ? utcDayKey(d.end - DAY_MS) : e.day,
+			endTime: e.time,
 			rrule: null,
 			location: "",
 			description: "",
+			tz,
 		};
 	}
 	const { occ } = d;
-	const s = new Date(occ.start);
-	const e = new Date(occ.end);
+	// The times show on the event's own clock, so a Berlin meeting reads 9:00 here too.
+	const tz = occ.ev.tz || ownZone();
+	const s = wallFields(occ.start, tz);
+	const e = wallFields(occ.end, tz);
 	return {
 		title: occ.ev.title,
 		calendar_id: occ.ev.calendar_id,
 		allDay: occ.allDay,
-		startDay: occ.allDay ? utcDayKey(occ.start) : dayKey(s),
-		startTime: occ.allDay ? "09:00" : hhmm(s),
-		endDay: occ.allDay ? utcDayKey(occ.end - DAY_MS) : dayKey(e),
-		endTime: occ.allDay ? "10:00" : hhmm(e),
+		startDay: occ.allDay ? utcDayKey(occ.start) : s.day,
+		startTime: occ.allDay ? "09:00" : s.time,
+		endDay: occ.allDay ? utcDayKey(occ.end - DAY_MS) : e.day,
+		endTime: occ.allDay ? "10:00" : e.time,
 		rrule: occ.ev.rrule,
 		location: occ.ev.location,
 		description: occ.ev.description,
+		tz,
 	};
 }
 
@@ -81,12 +102,67 @@ function toTimes(f: Form): { start: number; end: number } | null {
 	if (!isDayKey(f.startDay) || !isDayKey(f.endDay)) return null;
 	if (f.allDay) return { start: dayKeyToUtc(f.startDay), end: dayKeyToUtc(f.endDay) + DAY_MS };
 	const at = (day: string, time: string) => {
+		const [y, mo, d] = day.split("-").map(Number);
 		const [h, m] = time.split(":").map(Number);
-		const d = parseDayKey(day);
-		d.setHours(h || 0, m || 0, 0, 0);
-		return d.getTime();
+		return zonedToUtc(y, mo, d, h || 0, m || 0, 0, f.tz);
 	};
 	return { start: at(f.startDay, f.startTime), end: at(f.endDay, f.endTime) };
+}
+
+/** Every zone the browser knows (plus `current`, if it isn't one of them). */
+function zoneList(current: string): string[] {
+	let zones: string[] = [];
+	try {
+		zones = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone") ?? [];
+	} catch {}
+	if (!zones.includes("UTC")) zones = [...zones, "UTC"];
+	return zones.includes(current) ? zones : [current, ...zones];
+}
+
+/** "GMT+01:00" for a zone at an instant. */
+function gmtLabel(tz: string, at: number): string {
+	const m = Math.round(zoneOffset(at, tz) / 60_000);
+	const a = Math.abs(m);
+	return `GMT${m < 0 ? "-" : "+"}${pad2(Math.floor(a / 60))}:${pad2(a % 60)}`;
+}
+
+/** Pick the zone the event's times are in; searchable by city or offset. */
+function ZonePicker({ value, onChange, at }: { value: string; onChange: (tz: string) => void; at: number }) {
+	const own = ownZone();
+	const options = useMemo(() => {
+		const day = Math.floor(at / DAY_MS);
+		const list = zoneList(value).map((tz) => ({ tz, gmt: gmtLabel(tz, day * DAY_MS), offset: zoneOffset(day * DAY_MS, tz) }));
+		return list.sort((a, b) => Number(b.tz === own) - Number(a.tz === own) || a.offset - b.offset || a.tz.localeCompare(b.tz));
+	}, [value, own, at]);
+	const name = (tz: string) => tz.replace(/_/g, " ");
+	return (
+		<Autocomplete
+			size="small"
+			disableClearable
+			options={options}
+			value={options.find((o) => o.tz === value) ?? options[0]}
+			onChange={(_, o) => o && onChange(o.tz)}
+			isOptionEqualToValue={(a, b) => a.tz === b.tz}
+			getOptionLabel={(o) => `(${o.gmt}) ${name(o.tz)}`}
+			filterOptions={(opts, { inputValue }) => {
+				const q = inputValue.trim().toLowerCase().replace(/[\s_]+/g, " ");
+				return q ? opts.filter((o) => `${o.gmt} ${name(o.tz)}`.toLowerCase().includes(q)) : opts;
+			}}
+			renderOption={(props, o) => (
+				<li {...props} key={o.tz}>
+					<Typography variant="body2" sx={{ color: "text.secondary", minWidth: 96 }}>
+						{o.gmt}
+					</Typography>
+					<Typography variant="body2">
+						{name(o.tz)}
+						{o.tz === own ? " (your time zone)" : ""}
+					</Typography>
+				</li>
+			)}
+			renderInput={(params) => <TextField {...params} label="Time zone" />}
+			sx={{ minWidth: 260, flex: 1 }}
+		/>
+	);
 }
 
 function Row({ icon, children }: { icon: ReactNode; children: ReactNode }) {
@@ -113,6 +189,7 @@ function EventForm({ draft }: { draft: Draft }) {
 	const fallback = calendars.find((c) => !c.hidden)?.id ?? calendars[0]?.id ?? "";
 	const [f, setF] = useState<Form>(() => initialForm(draft, fallback));
 	const [busy, setBusy] = useState(false);
+	const use24h = usePrefs((p) => p.use24h);
 	const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((cur) => ({ ...cur, [k]: v }));
 	const calendarId = f.calendar_id || fallback;
 	const times = toTimes(f);
@@ -130,9 +207,9 @@ function EventForm({ draft }: { draft: Draft }) {
 			if (cur.allDay) {
 				next.endDay = utcDayKey(after.start + len - DAY_MS);
 			} else {
-				const end = new Date(after.start + len);
-				next.endDay = dayKey(end);
-				next.endTime = hhmm(end);
+				const end = wallFields(after.start + len, cur.tz);
+				next.endDay = end.day;
+				next.endTime = end.time;
 			}
 			return next;
 		});
@@ -149,6 +226,7 @@ function EventForm({ draft }: { draft: Draft }) {
 			start: times.start,
 			end: times.end,
 			rrule: f.rrule,
+			tz: f.allDay ? null : f.tz,
 		};
 		setBusy(true);
 		try {
@@ -242,9 +320,17 @@ function EventForm({ draft }: { draft: Draft }) {
 								/>
 								<RepeatPicker value={f.rrule} onChange={(r) => set("rrule", r)} start={startDate} allDay={f.allDay} />
 							</Stack>
+							{!f.allDay && (
+								<Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+									<PublicIcon fontSize="small" sx={{ color: "text.secondary" }} />
+									{/* Changing the zone keeps the times as typed: 9:00 stays 9:00, in the new zone. */}
+									<ZonePicker value={f.tz} onChange={(tz) => set("tz", tz)} at={times?.start ?? Date.now()} />
+								</Stack>
+							)}
 							{!f.allDay && times && !invalid && (
 								<Typography variant="caption" color="text.secondary">
-									{Intl.DateTimeFormat().resolvedOptions().timeZone} · {Math.round((times.end - times.start) / 60_000)} min
+									{Math.round((times.end - times.start) / 60_000)} min
+									{f.tz !== ownZone() && ` · ${formatTime(times.start, use24h)} – ${formatTime(times.end, use24h)} your time`}
 								</Typography>
 							)}
 						</Stack>
